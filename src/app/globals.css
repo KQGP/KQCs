@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; }
+  body { @apply bg-paper text-ink antialiased; }
+  :focus-visible { outline: 2px solid #0b5d4b; outline-offset: 2px; }
+}
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-dark active:scale-[.98] disabled:pointer-events-none disabled:opacity-50; }
+  .btn-ghost { @apply inline-flex items-center justify-center gap-2 rounded-xl border border-ink/15 bg-white px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-ink/5 active:scale-[.98] disabled:pointer-events-none disabled:opacity-50; }
+  .btn-danger { @apply inline-flex items-center justify-center gap-2 rounded-xl border border-bad/30 bg-white px-4 py-2.5 text-sm font-semibold text-bad transition hover:bg-bad/10 active:scale-[.98] disabled:pointer-events-none disabled:opacity-50; }
+  .btn-sm { @apply !rounded-lg !px-3 !py-1.5 !text-xs; }
+  .btn-lg { @apply !px-6 !py-4 !text-lg; }
+  .input { @apply w-full rounded-xl border border-ink/15 bg-white px-3.5 py-2.5 text-sm placeholder:text-ink/40; }
+  .label { @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink/60; }
+  .card { @apply rounded-2xl border border-ink/10 bg-white p-5 shadow-card; }
+  .badge { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold; }
+  .tbl { @apply w-full text-sm; }
+  .tbl th { @apply whitespace-nowrap border-b border-ink/10 bg-ink/[.03] px-4 py-3 text-start text-xs font-semibold uppercase tracking-wide text-ink/60; }
+  .tbl td { @apply border-b border-ink/5 px-4 py-3 align-middle; }
+  .tbl tr:last-child td { @apply border-b-0; }
+}
+@media print { .no-print { display: none !important; } body { background: #fff; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+@page { size: A4; margin: 12mm; }
+@media print {
+  main { padding: 0 !important; }
+  .doc { border: 0 !important; box-shadow: none !important; padding: 0 !important; max-width: none !important; }
+  .card { box-shadow: none; }
+  a[href]::after { content: none !important; }
+}

@@ -1,0 +1,219 @@
+'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Delete, Download, LogOut, ScanLine, Search, Undo2 } from 'lucide-react';
+import { useLang, LangToggle } from '@/components/Lang';
+import { DateRange } from '@/components/DateRange';
+import { Badge, BusyButton, Field, Skeleton, useUI } from '@/components/ui';
+import { api, money, payNo, riyadhToday } from '@/lib/client';
+
+type Res = { status: 'APPROVED' | 'DECLINED'; amount: string; balanceAfter: string | null; guestName?: string; reason?: string; replay?: boolean; txId?: string };
+type Row = { id: string; at: string; guest: string; room: string; amount: string; status: 'Paid' | 'Undone' | 'Declined'; reason: string | null; undoneAt: string | null; canUndo: boolean };
+type Hist = { payable: string; totals: { meals: number; amount: string; undone: number; declined: number }; count: number; page: number; pages: number; rows: Row[] };
+type Pay = { restaurant: string; owed: string; paidTotal: string; rows: { id: string; number: number; at: string; amount: string; note: string | null }[] };
+
+export default function Cashier() {
+  const { t, lang } = useLang();
+  const { confirm, toast } = useUI();
+  const loc = lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB';
+  const [shop, setShop] = useState<string | null>(null);
+  const [checked, setChecked] = useState(false);
+  const [login, setLogin] = useState({ id: '', pin: '', remember: false });
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [tab, setTab] = useState<'pay' | 'history' | 'payments'>('pay');
+  const [phase, setPhase] = useState<'keypad' | 'scan' | 'result'>('keypad');
+  const [amount, setAmount] = useState('');
+  const [res, setRes] = useState<Res | null>(null);
+  const today = riyadhToday();
+  const [hf, setHf] = useState({ from: today, to: today, status: 'ALL', q: '', page: 1 });
+  const [hist, setHist] = useState<Hist | null>(null);
+  const [pays, setPays] = useState<Pay | null>(null);
+  const audio = useRef<AudioContext | null>(null);
+  const idemKey = useRef('');
+
+  useEffect(() => { api<{ name: string }>('/api/cashier/me').then((r) => { if (r.ok) setShop(r.data.name); setChecked(true); }); }, []);
+
+  const beep = (ok: boolean) => {
+    const ctx = audio.current; if (!ctx) return;
+    const tone = (f: number, start: number, dur: number, type: OscillatorType) => {
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.4, ctx.currentTime + start); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
+      o.start(ctx.currentTime + start); o.stop(ctx.currentTime + start + dur);
+    };
+    if (ok) { tone(880, 0, 0.15, 'sine'); tone(1320, 0.15, 0.3, 'sine'); } else { tone(140, 0, 0.35, 'sawtooth'); tone(110, 0.4, 0.45, 'sawtooth'); }
+    navigator.vibrate?.(ok ? 100 : [200, 100, 200]);
+  };
+
+  const doRedeem = useCallback(async (token: string) => {
+    const r = await api<Res & { error?: string }>('/api/redeem', { body: { token, amount, idempotencyKey: idemKey.current } });
+    if (r.status === 401) { setShop(null); setErr(r.data.error ?? 'Signed out'); return; }
+    const j: Res = r.ok ? r.data : { status: 'DECLINED', amount, balanceAfter: null, reason: 'Network/server error - not charged' };
+    setRes(j); setPhase('result'); beep(j.status === 'APPROVED');
+  }, [amount]);
+
+  useEffect(() => {
+    if (phase !== 'scan') return;
+    let stopped = false; let scanner: import('html5-qrcode').Html5Qrcode | null = null;
+    (async () => {
+      const { Html5Qrcode } = await import('html5-qrcode');
+      scanner = new Html5Qrcode('reader');
+      try {
+        await scanner.start({ facingMode: 'environment' }, { fps: 12, qrbox: (w, h) => { const s = Math.min(w, h) * 0.8; return { width: s, height: s }; } },
+          async (text) => { if (stopped) return; stopped = true; await scanner?.stop().catch(() => {}); doRedeem(text); }, () => {});
+      } catch { setErr(t('Camera unavailable. Allow camera access and retry.', 'الكاميرا غير متاحة. اسمح بالوصول وأعد المحاولة.')); setPhase('keypad'); }
+    })();
+    return () => { stopped = true; scanner?.isScanning && scanner.stop().catch(() => {}); };
+  }, [phase, doRedeem, t]);
+
+  const histQs = `from=${hf.from}&to=${hf.to}&status=${hf.status}&q=${encodeURIComponent(hf.q)}`;
+  const loadHist = useCallback(async () => {
+    const r = await api<Hist>(`/api/cashier/history?${histQs}&page=${hf.page}`);
+    if (r.ok) setHist(r.data); else if (r.status === 401) setShop(null);
+  }, [histQs, hf.page]);
+  useEffect(() => { if (tab !== 'history') return; setHist(null); const h = setTimeout(loadHist, hf.q ? 300 : 0); return () => clearTimeout(h); }, [tab, loadHist, hf.q]);
+  useEffect(() => { if (tab === 'payments') { setPays(null); api<Pay>('/api/cashier/payments').then((r) => r.ok && setPays(r.data)); } }, [tab]);
+  const setFilter = (p: Partial<typeof hf>) => setHf((x) => ({ ...x, page: 1, ...p }));
+
+  async function doLogin(e: React.FormEvent) {
+    e.preventDefault(); setErr(''); setLoginBusy(true);
+    const r = await api<{ name: string; error?: string }>('/api/cashier/login', { body: { restaurantId: login.id, pin: login.pin, remember: login.remember } });
+    setLoginBusy(false);
+    if (!r.ok) return setErr(r.data.error ?? 'Error');
+    setShop(r.data.name); setLogin({ ...login, pin: '' });
+  }
+  const key = (k: string) => setAmount((a) => {
+    if (k === 'del') return a.slice(0, -1);
+    if (k === '.') return a.includes('.') ? a : (a || '0') + '.';
+    if (a.includes('.') && a.split('.')[1].length >= 2) return a;
+    return a.length >= 7 ? a : a + k;
+  });
+  const startScan = () => { audio.current ??= new AudioContext(); audio.current.resume(); idemKey.current = crypto.randomUUID(); setErr(''); setPhase('scan'); };
+  const done = () => { setRes(null); setAmount(''); setPhase('keypad'); };
+
+  async function undo(txId: string, amountText: string, after: () => void) {
+    if (!(await confirm({ title: t('Undo this charge?', 'التراجع عن هذه العملية؟'), message: t(`${amountText} SAR goes back to the guest.`, `يعود مبلغ ${amountText} ريال إلى الضيف.`), confirmText: t('Undo charge', 'تراجع'), danger: true }))) return;
+    const r = await api('/api/cashier/undo', { body: { txId } });
+    if (!r.ok) return toast(r.data.error, 'bad');
+    toast(t('Charge undone', 'تم التراجع عن العملية')); after();
+  }
+
+  if (!checked) return <main className="grid min-h-screen place-items-center"><Skeleton className="h-10 w-40" /></main>;
+
+  if (!shop) return (
+    <main className="grid min-h-screen place-items-center bg-ink p-5">
+      <div className="w-full max-w-sm space-y-5 rounded-3xl bg-white p-6 shadow-xl">
+        <div className="flex items-center justify-between"><div className="grid h-11 w-11 place-items-center rounded-xl border border-accent/60 bg-brand text-xl font-bold text-white">K</div><LangToggle /></div>
+        <div><h1 className="text-2xl font-bold">{t('Cashier sign in', 'دخول الكاشير')}</h1><p className="text-sm text-ink/60">{t('Use the ID and password you were given.', 'استخدم الرقم وكلمة المرور اللذين زُوّدت بهما.')}</p></div>
+        <form onSubmit={doLogin} className="space-y-3">
+          <Field label={t('Merchant ID', 'رقم التاجر')}><input className="input !py-3 text-lg" required autoCapitalize="off" autoComplete="username" value={login.id} onChange={(e) => setLogin({ ...login, id: e.target.value })} /></Field>
+          <Field label={t('Password', 'كلمة المرور')}><input className="input !py-3 text-lg" type="password" required minLength={4} maxLength={20} autoComplete="current-password" value={login.pin} onChange={(e) => setLogin({ ...login, pin: e.target.value })} /></Field>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-brand" checked={login.remember} onChange={(e) => setLogin({ ...login, remember: e.target.checked })} />{t('Keep me signed in on this device (30 days)', 'ابقني مسجلاً على هذا الجهاز (30 يوماً)')}</label>
+          {err && <p role="alert" className="rounded-lg bg-bad/10 px-3 py-2 text-sm font-medium text-bad">{err}</p>}
+          <BusyButton busy={loginBusy} className="btn btn-lg w-full">{t('Sign in', 'دخول')}</BusyButton>
+        </form>
+      </div>
+    </main>
+  );
+
+  if (phase === 'result' && res) {
+    const ok = res.status === 'APPROVED';
+    return (
+      <main role="alert" className={`flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center text-white ${ok ? 'bg-ok' : 'bg-bad'}`}>
+        <div className="grid h-24 w-24 place-items-center rounded-full bg-white/20 text-6xl font-bold">{ok ? '✓' : '✕'}</div>
+        <div className="text-4xl font-extrabold tracking-tight">{ok ? t('APPROVED', 'تمت الموافقة') : t('DECLINED', 'مرفوض')}</div>
+        {res.guestName && <div className="text-xl font-medium opacity-90">{res.guestName}</div>}
+        {ok ? (<>
+          <div className="text-6xl font-extrabold tabular-nums" dir="ltr">−{res.amount} <span className="text-2xl">SAR</span></div>
+          <div className="text-xl">{t('Remaining', 'المتبقي')}: <b dir="ltr">{res.balanceAfter} SAR</b></div>
+          {res.replay && <div className="rounded-full bg-white/20 px-4 py-1 text-sm font-semibold">{t('Duplicate scan: charged once', 'مسح مكرر: تم الخصم مرة واحدة')}</div>}
+        </>) : <div className="max-w-sm text-2xl font-bold">{res.reason}</div>}
+        <div className="mt-6 flex flex-col gap-3">
+          <button onClick={done} className="rounded-2xl bg-white px-12 py-4 text-xl font-bold text-ink">{t('Next customer', 'العميل التالي')}</button>
+          {ok && res.txId && <button onClick={() => undo(res.txId!, res.amount, done)} className="flex items-center justify-center gap-2 rounded-2xl border-2 border-white/60 px-12 py-3 text-base font-semibold"><Undo2 size={18} />{t('Wrong amount? Undo', 'مبلغ خاطئ؟ تراجع')}</button>}
+        </div>
+      </main>
+    );
+  }
+
+  const statusTone = (s: Row['status']) => (s === 'Paid' ? 'ok' : s === 'Undone' ? 'warn' : 'bad') as 'ok' | 'warn' | 'bad';
+  const statusText = (s: Row['status']) => ({ Paid: t('Paid', 'مدفوعة'), Undone: t('Undone', 'تم التراجع'), Declined: t('Declined', 'مرفوضة') })[s];
+  const wide = tab !== 'pay';
+
+  return (
+    <main className={`mx-auto flex min-h-screen flex-col gap-3 p-4 ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
+      <header className="flex items-center justify-between rounded-2xl bg-ink p-3 text-white">
+        <div className="flex items-center gap-2 font-bold"><span className="grid h-8 w-8 place-items-center rounded-lg border border-accent/60 bg-brand text-sm">{shop.slice(0, 1)}</span>{shop}</div>
+        <div className="flex items-center gap-2"><LangToggle /><button aria-label="Sign out" className="rounded-lg p-2 hover:bg-white/10" onClick={async () => { await fetch('/api/cashier/me', { method: 'DELETE' }); setShop(null); }}><LogOut size={18} /></button></div>
+      </header>
+      <nav className="grid grid-cols-3 gap-1 rounded-2xl bg-ink/5 p-1">
+        {(['pay', 'history', 'payments'] as const).map((k) => <button key={k} onClick={() => { setTab(k); if (phase === 'scan') setPhase('keypad'); }} className={`rounded-xl py-2.5 text-sm font-semibold ${tab === k ? 'bg-white shadow-sm' : 'text-ink/60'}`}>{k === 'pay' ? t('Charge', 'تحصيل') : k === 'history' ? t('History', 'السجل') : t('Payments', 'المدفوعات')}</button>)}
+      </nav>
+
+      {tab === 'pay' && phase === 'keypad' && (<>
+        <div className="rounded-2xl bg-white p-5 text-end shadow-card" dir="ltr" aria-live="polite"><div className="text-xs font-semibold uppercase tracking-wide text-ink/50">{t('Amount', 'المبلغ')}</div><div className="text-6xl font-extrabold tabular-nums">{amount || '0'}<span className="ms-2 text-xl font-semibold text-ink/50">SAR</span></div></div>
+        {err && <p role="alert" className="rounded-lg bg-bad/10 px-3 py-2 text-sm font-medium text-bad">{err}</p>}
+        <div className="grid grid-cols-3 gap-2" dir="ltr">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map((k) => <button key={k} onClick={() => key(k)} aria-label={k === 'del' ? 'Delete' : k} className="rounded-2xl bg-white py-5 text-3xl font-bold shadow-card transition active:scale-95 active:bg-ink/10">{k === 'del' ? <Delete className="mx-auto" /> : k}</button>)}
+        </div>
+        <button className="btn btn-lg mt-1 w-full" disabled={!(Number(amount) > 0)} onClick={startScan}><ScanLine />{t('Scan guest pass', 'مسح بطاقة الضيف')}</button>
+      </>)}
+
+      {tab === 'pay' && phase === 'scan' && (<>
+        <div className="text-center text-4xl font-extrabold tabular-nums" dir="ltr">{amount} SAR</div>
+        <div id="reader" className="overflow-hidden rounded-2xl bg-black" />
+        <button className="btn-ghost w-full" onClick={() => setPhase('keypad')}>{t('Cancel', 'إلغاء')}</button>
+      </>)}
+
+      {tab === 'history' && (<>
+        <DateRange from={hf.from} to={hf.to} onChange={(from, to) => setFilter({ from, to })} />
+        <div className="flex flex-wrap gap-2">
+          {([['ALL', t('All', 'الكل')], ['APPROVED', t('Paid', 'مدفوعة')], ['UNDONE', t('Undone', 'تم التراجع')], ['DECLINED', t('Declined', 'مرفوضة')]] as const).map(([v, l]) => <button key={v} className={`btn-sm ${hf.status === v ? 'btn' : 'btn-ghost'}`} onClick={() => setFilter({ status: v })}>{l}</button>)}
+          <div className="relative min-w-[10rem] flex-1"><Search size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !py-1.5 !ps-8" placeholder={t('Guest or room', 'الضيف أو الغرفة')} value={hf.q} onChange={(e) => setFilter({ q: e.target.value })} /></div>
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          <div className="card !p-3"><div className="text-[11px] font-semibold uppercase tracking-wide text-ink/50">{t('Purchases', 'المشتريات')}</div>{hist ? <div className="text-xl font-bold tabular-nums">{hist.totals.meals}</div> : <Skeleton className="mt-1 h-7 w-12" />}</div>
+          <div className="card !p-3"><div className="text-[11px] font-semibold uppercase tracking-wide text-ink/50">{t('Total (SAR)', 'الإجمالي (ريال)')}</div>{hist ? <div className="text-xl font-bold tabular-nums text-ok">{money(hist.totals.amount)}</div> : <Skeleton className="mt-1 h-7 w-20" />}</div>
+          <div className="card !p-3"><div className="text-[11px] font-semibold uppercase tracking-wide text-ink/50">{t('Undone / declined', 'تراجع / مرفوض')}</div>{hist ? <div className="text-xl font-bold tabular-nums">{hist.totals.undone} / {hist.totals.declined}</div> : <Skeleton className="mt-1 h-7 w-16" />}</div>
+        </div>
+        <ul className="divide-y divide-ink/10 rounded-2xl bg-white shadow-card">
+          {hist === null ? [0, 1, 2, 3, 4].map((i) => <li key={i} className="space-y-2 p-4"><Skeleton className="h-4 w-40" /><Skeleton className="h-3 w-24" /></li>)
+            : hist.rows.length === 0 ? <li className="p-8 text-center text-sm text-ink/50">{t('Nothing found for these filters.', 'لا توجد نتائج لهذه الفلاتر.')}</li>
+            : hist.rows.map((x) => (
+              <li key={x.id} className="flex items-center justify-between gap-2 p-3">
+                <div className="min-w-0"><div className="truncate font-semibold">{x.guest} <span className="font-normal text-ink/50">· {x.room}</span></div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink/50"><span>{new Date(x.at).toLocaleString(loc, { dateStyle: 'medium', timeStyle: 'short' })}</span><Badge tone={statusTone(x.status)}>{statusText(x.status)}</Badge>{x.reason && <span>{x.reason}</span>}</div></div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className={`font-bold tabular-nums ${x.status === 'Paid' ? 'text-ok' : 'text-ink/40 line-through'}`}>{money(x.amount)}</span>
+                  {x.canUndo && <button className="btn-danger btn-sm" onClick={() => undo(x.id, x.amount, loadHist)}><Undo2 size={12} />{t('Undo', 'تراجع')}</button>}
+                </div>
+              </li>))}
+        </ul>
+        <div className="flex items-center justify-between text-sm">
+          <a className="btn-ghost btn-sm" href={`/api/cashier/history?${histQs}&format=csv`}><Download size={14} />CSV</a>
+          <div className="flex items-center gap-2"><span className="text-ink/60">{hist ? `${hist.count} ${t('records', 'سجل')}` : ''}</span>
+            <button className="btn-ghost btn-sm" disabled={!hist || hf.page <= 1} onClick={() => setHf({ ...hf, page: hf.page - 1 })} aria-label="Previous"><ChevronLeft size={14} className="rtl:rotate-180" /></button>
+            <span className="tabular-nums">{hist ? `${hist.page}/${hist.pages}` : '–'}</span>
+            <button className="btn-ghost btn-sm" disabled={!hist || hf.page >= hist.pages} onClick={() => setHf({ ...hf, page: hf.page + 1 })} aria-label="Next"><ChevronRight size={14} className="rtl:rotate-180" /></button></div>
+        </div>
+        <p className="text-center text-xs text-ink/40">{t('Undo is available for 10 minutes after a charge.', 'التراجع متاح لمدة 10 دقائق بعد العملية.')}</p>
+      </>)}
+
+      {tab === 'payments' && (<>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="card !p-4"><div className="text-xs font-semibold uppercase tracking-wide text-ink/50">{t('Owed to you', 'المستحق لك')}</div>{pays ? <div className="text-2xl font-bold tabular-nums text-warn">{money(pays.owed)}</div> : <Skeleton className="mt-1 h-8 w-24" />}</div>
+          <div className="card !p-4"><div className="text-xs font-semibold uppercase tracking-wide text-ink/50">{t('Total received', 'إجمالي المستلم')}</div>{pays ? <div className="text-2xl font-bold tabular-nums text-ok">{money(pays.paidTotal)}</div> : <Skeleton className="mt-1 h-8 w-24" />}</div>
+        </div>
+        <h2 className="mt-1 font-bold">{t('Payments received', 'الدفعات المستلمة')}</h2>
+        <ul className="divide-y divide-ink/10 rounded-2xl bg-white shadow-card">
+          {pays === null ? [0, 1, 2].map((i) => <li key={i} className="space-y-2 p-4"><Skeleton className="h-4 w-32" /><Skeleton className="h-3 w-48" /></li>)
+            : pays.rows.length === 0 ? <li className="p-8 text-center text-sm text-ink/50">{t('No payments yet. They appear here after a payment is made to you.', 'لا توجد دفعات بعد. تظهر هنا بعد أن يتم الدفع لك.')}</li>
+            : pays.rows.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-2 p-3">
+                <div><div className="font-mono text-sm font-bold" dir="ltr">{payNo(p.number)}</div><div className="text-xs text-ink/50">{new Date(p.at).toLocaleString(loc, { dateStyle: 'medium', timeStyle: 'short' })}{p.note ? ` · ${p.note}` : ''}</div></div>
+                <span className="font-bold tabular-nums text-ok">{money(p.amount)}</span>
+              </li>))}
+        </ul>
+      </>)}
+    </main>
+  );
+}

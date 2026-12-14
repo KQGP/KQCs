@@ -1,0 +1,84 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+import { useLang } from '@/components/Lang';
+import { DateRange } from '@/components/DateRange';
+import { PageHeader, Skeleton, Stat } from '@/components/ui';
+import { api, money, riyadhToday, useRefetchOnFocus } from '@/lib/client';
+
+type O = {
+  passesIssued: number; issued: number; consumed: number; meals: number; reversed: number; voided: number; unspentCredit: number; owedToRestaurants: number; paidOut: number;
+  receivables: number; receivablesCount: number; invoiced: number; byMonth: boolean;
+  points: { label: string; value: number; meals: number }[]; topRestaurants: { name: string; net: number; meals: number }[]; topCompanies: { name: string; net: number; meals: number }[];
+};
+
+function Bars({ points, t }: { points: O['points']; t: (a: string, b: string) => string }) {
+  const max = Math.max(1, ...points.map((p) => p.value));
+  if (!points.length) return <p className="py-10 text-center text-sm text-ink/50">{t('No purchases in this period.', 'لا توجد مشتريات في هذه الفترة.')}</p>;
+  return (
+    <div>
+      <div className="flex h-44 items-end gap-0.5" role="img" aria-label={t('Spending per day', 'الإنفاق يومياً')}>
+        {points.map((p) => <div key={p.label} className="flex h-full flex-1 items-end" title={`${p.label}: ${money(p.value)} SAR · ${p.meals} ${t('purchases', 'عملية')}`}><div className="w-full rounded-t bg-brand/80 transition hover:bg-brand" style={{ height: `${p.value > 0 ? Math.max(3, (p.value / max) * 100) : 0}%` }} /></div>)}
+      </div>
+      <div className="mt-1 flex justify-between text-xs text-ink/50" dir="ltr"><span>{points[0].label}</span><span>{points[points.length - 1].label}</span></div>
+    </div>
+  );
+}
+
+function Top({ title, rows, empty }: { title: string; rows: O['topRestaurants'] | null; empty: string }) {
+  const max = Math.max(1, ...(rows ?? []).map((r) => r.net));
+  return (
+    <div className="card space-y-3"><h3 className="font-bold">{title}</h3>
+      {rows === null ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-8" />) : rows.length === 0 ? <p className="text-sm text-ink/50">{empty}</p> : rows.map((r) => (
+        <div key={r.name}><div className="flex justify-between text-sm"><span className="font-medium">{r.name}</span><span className="tabular-nums"><b>{money(r.net)}</b> <span className="text-ink/50">· {r.meals}</span></span></div>
+          <div className="mt-1 h-1.5 rounded bg-ink/10"><div className="h-full rounded bg-accent" style={{ width: `${(r.net / max) * 100}%` }} /></div></div>))}
+    </div>
+  );
+}
+
+export default function Overview() {
+  const { t } = useLang();
+  const today = riyadhToday();
+  const [range, setRange] = useState({ from: `${today.slice(0, 8)}01`, to: today });
+  const [o, setO] = useState<O | null>(null);
+  const load = useCallback(async () => { const r = await api(`/api/accounting/overview?from=${range.from}&to=${range.to}`); if (r.ok) setO(r.data); }, [range]);
+  useEffect(() => { setO(null); load(); }, [load]);
+  useRefetchOnFocus(load);
+  const v = (n: number | undefined) => (o && n !== undefined ? money(n) : null);
+
+  return (
+    <>
+      <PageHeader title={t('Accounting overview', 'نظرة عامة محاسبية')} subtitle={t('Credit issued, purchases made, what is owed and what is still to collect.', 'الرصيد المُصدر والمشتريات والمستحقات والمبالغ المتبقية للتحصيل.')} />
+      <DateRange from={range.from} to={range.to} onChange={(from, to) => setRange({ from, to })} />
+
+      <section className="space-y-2">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-ink/50">{t('In this period', 'في هذه الفترة')}</h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Stat label={t('Credit issued', 'رصيد مُصدر')} value={v(o?.issued)} unit="SAR" hint={o && `${o.passesIssued} ${t('new passes', 'بطاقة جديدة')}`} />
+          <Stat label={t('Purchases (net)', 'المشتريات (صافي)')} value={v(o?.consumed)} unit="SAR" hint={o && `${o.meals} ${t('purchases', 'عملية')}${o.reversed ? ` · ${money(o.reversed)} ${t('cancelled', 'ملغاة')}` : ''}`} tone="ok" />
+          <Stat label={t('Expired / cancelled credit', 'رصيد منتهٍ / ملغى')} value={v(o?.voided)} unit="SAR" hint={t('Never consumed', 'لم يُستهلك')} />
+          <Stat label={t('Paid to merchants', 'مدفوع للتجار')} value={v(o?.paidOut)} unit="SAR" />
+        </div>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-ink/50">{t('Right now', 'الآن')}</h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Stat label={t('Unspent guest credit', 'رصيد ضيوف غير مستخدم')} value={v(o?.unspentCredit)} unit="SAR" hint={t('Liability to guests', 'التزام تجاه الضيوف')} />
+          <Stat label={t('Owed to merchants', 'مستحق للتجار')} value={v(o?.owedToRestaurants)} unit="SAR" tone="warn" />
+          <Stat label={t('Invoices to collect', 'فواتير للتحصيل')} value={v(o?.receivables)} unit="SAR" hint={o && `${o.receivablesCount} ${t('unpaid', 'غير مدفوعة')}`} tone="warn" />
+          <Stat label={t('Invoiced in period', 'مفوتر في الفترة')} value={v(o?.invoiced)} unit="SAR" />
+        </div>
+      </section>
+
+      <section className="card space-y-3">
+        <h2 className="font-bold">{o?.byMonth ? t('Spending per month', 'الإنفاق شهرياً') : t('Spending per day', 'الإنفاق يومياً')} <span className="text-sm font-medium text-ink/50">(SAR)</span></h2>
+        {o ? <Bars points={o.points} t={t} /> : <Skeleton className="h-48" />}
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Top title={t('Top merchants', 'أعلى التجار')} rows={o?.topRestaurants ?? null} empty={t('No data yet.', 'لا توجد بيانات.')} />
+        <Top title={t('Top companies', 'أعلى الشركات')} rows={o?.topCompanies ?? null} empty={t('No data yet.', 'لا توجد بيانات.')} />
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,237 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import { CalendarPlus, PauseCircle, PlayCircle, Plus, RefreshCw, Search, XCircle } from 'lucide-react';
+import SendPanel from '@/components/SendPanel';
+import { useDevice } from '@/lib/device';
+import { useLang } from '@/components/Lang';
+import { DataTable, type Col } from '@/components/DataTable';
+import { Badge, BusyButton, Field, Modal, PageHeader, Stat, useUI } from '@/components/ui';
+import { api, money, useRefetchOnFocus } from '@/lib/client';
+
+type Co = { id: string; name: string };
+type W = { id: string; guestName: string; roomOrRef: string; company: string; balance: string; initial: string; status: string; stopReason: string | null; phone: string | null; email: string | null; expiresAt: string };
+type Tx = { id: string; at: string; type: string; amount: string; status: string; restaurant: string | null; reason: string | null; actor: string | null; cancelled: { at: string; by: string | null; creditReturned: boolean } | null };
+type Detail = { url: string; wallet: Omit<W, 'initial'> & { initial: string; token: string }; transactions: Tx[] };
+
+const AMOUNTS = [15, 30, 45, 60, 75];
+const DAYS = [1, 3, 7, 14, 30];
+const DEFAULTS = { amount: '75', days: '7', custom: '' };
+
+export default function Hotel() {
+  const { t, lang } = useLang();
+  const { confirm, prompt, toast } = useUI();
+  const dev = useDevice();
+  const loc = lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB';
+  const dt = (d: string) => new Date(d).toLocaleString(loc, { dateStyle: 'medium', timeStyle: 'short' });
+  const [companies, setCompanies] = useState<Co[] | null>(null);
+  const [list, setList] = useState<{ wallets: W[]; totals: { company: string; passes: number; balance: string }[] } | null>(null);
+  const [view, setView] = useState<'active' | 'all'>('active');
+  const [q, setQ] = useState('');
+  const [f, setF] = useState({ companyId: '', guestName: '', roomOrRef: '', phone: '', email: '', ...DEFAULTS });
+  const [busy, setBusy] = useState(false);
+  const [issued, setIssued] = useState<{ room: string; id: string; token: string; url: string; qr: string; guest: string; balance: string; expiresAt: string; phone: string | null; email: string | null } | null>(null);
+  const [me, setMe] = useState<{ org: string; emailEnabled: boolean } | null>(null);
+  const [sel, setSel] = useState<Detail | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [mode, setMode] = useState<'link' | 'scan'>('link');
+  const [qrs, setQrs] = useState({ link: '', scan: '' });
+
+  const load = useCallback(async () => { const r = await api(`/api/passes/list?status=${view}`); if (r.ok) setList(r.data); }, [view]);
+  useEffect(() => { api('/api/companies?active=1').then((r) => r.ok && setCompanies(r.data)); api('/api/auth/me').then((r) => r.ok && setMe(r.data)); }, []);
+  useEffect(() => { load(); const i = setInterval(load, 20000); return () => clearInterval(i); }, [load]);
+  useRefetchOnFocus(load);
+
+  // The card in front of the customer: whatever is open on screen is also shown on the display / NFC tag, and cleared when closed.
+  const shownKey = issued ? `i:${issued.id}` : sel ? `s:${sel.wallet.id}:${sel.wallet.balance}:${sel.wallet.expiresAt}` : '';
+  useEffect(() => {
+    if (dev.status !== 'ready' || !dev.autoShow) return;
+    const dateOnly = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Riyadh' });
+    const card = issued ? { url: issued.url, guest: issued.guest, balance: issued.balance, room: issued.room, expiresAt: dateOnly(issued.expiresAt) }
+      : sel ? { url: sel.url, guest: sel.wallet.guestName, balance: sel.wallet.balance, room: sel.wallet.roomOrRef, expiresAt: dateOnly(sel.wallet.expiresAt) } : null;
+    if (card) dev.show({ ...card, org: me?.org ?? '' }).catch((e) => toast(e instanceof Error ? e.message : 'Display error', 'bad'));
+    else void dev.clear();
+  }, [shownKey, dev.status, dev.autoShow]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const info = (s: string, reason: string | null): ['ok' | 'muted' | 'bad' | 'warn', string] =>
+    s === 'ACTIVE' ? ['ok', t('Active', 'نشطة')] : s === 'EXPIRED' ? ['muted', t('Expired', 'منتهية')] : reason === 'CANCELLED' ? ['bad', t('Cancelled', 'ملغاة')] : reason === 'COMPANY' ? ['warn', t('Stopped (company)', 'موقوفة (الشركة)')] : ['warn', t('Stopped', 'موقوفة')];
+  const typeLabel = (x: string) => ({ ISSUANCE: t('Credit added', 'إضافة رصيد'), REDEMPTION: t('Purchase', 'عملية شراء'), EXPIRY_VOID: t('Voided', 'إبطال') } as Record<string, string>)[x] ?? x;
+  const shown = list ? list.wallets.filter((w) => `${w.guestName} ${w.roomOrRef} ${w.company} ${w.phone ?? ''} ${w.email ?? ''}`.toLowerCase().includes(q.trim().toLowerCase())) : null;
+
+  async function issue(e: React.FormEvent) {
+    e.preventDefault();
+    const days = Number(f.days);
+    if (!f.custom && !(days >= 1 && days <= 365)) return toast(t('Days must be between 1 and 365', 'عدد الأيام بين 1 و 365'), 'bad');
+    setBusy(true);
+    const body: Record<string, unknown> = { companyId: f.companyId, guestName: f.guestName, roomOrRef: f.roomOrRef, amount: f.amount, phone: f.phone, email: f.email };
+    if (f.custom) body.expiresAt = new Date(f.custom).toISOString(); else body.days = days;
+    const r = await api('/api/passes/create', { body }); setBusy(false);
+    if (!r.ok) return toast(r.data.error, 'bad');
+    setIssued({ room: f.roomOrRef, id: r.data.id, token: r.data.token, url: r.data.url, qr: await QRCode.toDataURL(r.data.url, { width: 420, margin: 1 }), guest: f.guestName, balance: r.data.balance, expiresAt: r.data.expiresAt, phone: r.data.phone, email: r.data.email });
+    setF({ companyId: f.companyId, guestName: '', roomOrRef: '', phone: '', email: '', ...DEFAULTS }); load();
+  }
+
+  async function openRecord(id: string, keepMode = false) {
+    setOpening(true);
+    const r = await api<Detail>(`/api/passes/detail?id=${id}`);
+    setOpening(false);
+    if (!r.ok) return toast(t('Could not open this record', 'تعذر فتح السجل'), 'bad');
+    setQrs({ link: await QRCode.toDataURL(r.data.url, { width: 420, margin: 1 }), scan: await QRCode.toDataURL(r.data.wallet.token, { width: 420, margin: 2, errorCorrectionLevel: 'M' }) });
+    if (!keepMode) setMode('link');
+    setSel(r.data);
+  }
+
+  async function act(id: string, action: 'TOPUP' | 'EXTEND' | 'STOP' | 'RESUME' | 'CANCEL' | 'REPLACE_QR', name = '') {
+    let amount: string | undefined;
+    if (action === 'TOPUP') { const v = await prompt({ title: t('Top up', 'شحن'), label: t('Amount (SAR)', 'المبلغ (ريال)'), inputMode: 'decimal' }); if (!v) return; amount = v; }
+    if (action === 'EXTEND') { const v = await prompt({ title: t('Extend expiry', 'تمديد الانتهاء'), label: t('Extra days', 'أيام إضافية'), defaultValue: '1', inputMode: 'numeric' }); if (!v) return; amount = v; }
+    if (action === 'STOP' && !(await confirm({ title: t('Stop this card?', 'إيقاف هذه البطاقة؟'), message: t('Payments are declined until you resume it. The balance is kept.', 'سيتم رفض الدفع حتى تعيد تشغيلها. يبقى الرصيد كما هو.'), confirmText: t('Stop card', 'إيقاف البطاقة') }))) return;
+    if (action === 'CANCEL' && !(await confirm({ title: t('Cancel this card?', 'إلغاء هذه البطاقة؟'), message: t('The remaining balance is voided for good. To pause a card instead, use Stop.', 'يُبطل الرصيد المتبقي نهائياً. لإيقاف مؤقت استخدم "إيقاف".'), confirmText: t('Cancel card', 'إلغاء البطاقة'), danger: true }))) return;
+    if (action === 'REPLACE_QR' && !(await confirm({ title: t('Replace the QR code?', 'استبدال رمز QR؟'), message: t('A new QR is created and the old one stops working immediately. Share the new link with the guest.', 'سيُنشأ رمز جديد ويتوقف القديم فوراً. شارك الرابط الجديد مع الضيف.'), confirmText: t('Replace QR', 'استبدال الرمز') }))) return;
+    setBusy(true);
+    const r = await api('/api/passes/adjust', { body: { id, action, amount } });
+    setBusy(false);
+    if (!r.ok) return toast(r.data.error, 'bad');
+    toast(action === 'REPLACE_QR' ? t('New QR created. The old one is disabled.', 'تم إنشاء رمز جديد وتعطيل القديم.') : name ? `${name}: ${t('done', 'تم')}` : t('Done', 'تم'));
+    load(); if (sel?.wallet.id === id) openRecord(id, action !== 'REPLACE_QR');
+  }
+
+  const cols: Col<W>[] = [
+    { header: t('Guest', 'الضيف'), primary: true, cell: (w) => <span className="font-semibold">{w.guestName}</span> },
+    { header: t('Room/ID', 'الغرفة'), cell: (w) => w.roomOrRef },
+    { header: t('Company', 'الشركة'), cell: (w) => w.company },
+    { header: t('Balance', 'الرصيد'), cell: (w) => <span className="tabular-nums"><b>{w.balance}</b> <span className="text-ink/50">/ {w.initial}</span></span> },
+    { header: t('Status', 'الحالة'), cell: (w) => { const [tone, label] = info(w.status, w.stopReason); return <Badge tone={tone}>{label}</Badge>; } },
+    { header: t('Expires', 'ينتهي'), hideOnMobile: true, cell: (w) => <span className="whitespace-nowrap text-ink/70">{dt(w.expiresAt)}</span> },
+    { header: '', actions: true, cell: (w) => w.status === 'ACTIVE'
+      ? <button className="btn-ghost btn-sm" onClick={() => act(w.id, 'STOP', w.guestName)}><PauseCircle size={13} />{t('Stop', 'إيقاف')}</button>
+      : w.status === 'SUSPENDED' && w.stopReason !== 'CANCELLED'
+        ? <button className="btn-ghost btn-sm" onClick={() => act(w.id, 'RESUME', w.guestName)}><PlayCircle size={13} />{t('Resume', 'استئناف')}</button> : null }
+  ];
+
+  const selInfo = sel ? info(sel.wallet.status, sel.wallet.stopReason) : null;
+  const canAct = sel && sel.wallet.stopReason !== 'CANCELLED';
+
+  return (
+    <>
+      <PageHeader title={t('Reception', 'الاستقبال')} subtitle={t('Issue cards and look after guests’ credit.', 'أصدر البطاقات وتابع أرصدة الضيوف.')} />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Stat label={t('Active passes', 'بطاقات نشطة')} value={list ? list.totals.reduce((s, x) => s + x.passes, 0) : null} />
+        <Stat label={t('Unspent credit', 'رصيد غير مستخدم')} value={list ? money(list.totals.reduce((s, x) => s + Number(x.balance), 0)) : null} unit="SAR" />
+        <Stat label={t('Companies with credit', 'شركات لديها رصيد')} value={list ? list.totals.length : null} />
+      </div>
+
+      <form onSubmit={issue} className="card space-y-4">
+        <h2 className="text-lg font-bold">{t('Issue a card', 'إصدار بطاقة')}</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label={t('Company', 'الشركة')}>
+            <select className="input" required disabled={companies === null} value={f.companyId} onChange={(e) => setF({ ...f, companyId: e.target.value })}>
+              <option value="" disabled>{companies === null ? t('Loading…', 'جارٍ التحميل…') : companies.length ? t('Select a company…', 'اختر الشركة…') : t('No companies yet', 'لا توجد شركات')}</option>
+              {companies?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+          <Field label={t('Guest name', 'اسم الضيف')}><input className="input" required value={f.guestName} onChange={(e) => setF({ ...f, guestName: e.target.value })} /></Field>
+          <Field label={t('Room / ID', 'الغرفة / الهوية')}><input className="input" required value={f.roomOrRef} onChange={(e) => setF({ ...f, roomOrRef: e.target.value })} /></Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('WhatsApp number (optional)', 'رقم واتساب (اختياري)')}><input className="input" type="tel" inputMode="tel" dir="ltr" placeholder="05xxxxxxxx / +9665…" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
+          <Field label={t('Email (optional)', 'البريد الإلكتروني (اختياري)')}><input className="input" type="email" dir="ltr" placeholder="guest@example.com" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+        </div>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div>
+            <label className="label">{t('Credit (SAR)', 'الرصيد (ريال)')}</label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input className="input !w-28 text-lg font-bold tabular-nums" required inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
+              {AMOUNTS.map((a) => <button type="button" key={a} onClick={() => setF({ ...f, amount: String(a) })} className={`btn-sm ${f.amount === String(a) ? 'btn' : 'btn-ghost'}`}>{a}</button>)}
+            </div>
+          </div>
+          <div>
+            <label className="label">{t('Valid for (days)', 'الصلاحية (أيام)')}</label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input className="input !w-24 text-lg font-bold tabular-nums" inputMode="numeric" disabled={!!f.custom} value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} aria-label={t('Days', 'أيام')} />
+              {DAYS.map((d) => <button type="button" key={d} onClick={() => setF({ ...f, days: String(d), custom: '' })} className={`btn-sm ${!f.custom && f.days === String(d) ? 'btn' : 'btn-ghost'}`}>{d}</button>)}
+              <input type="datetime-local" className="input !w-auto !py-1.5 text-xs" aria-label={t('Or exact date', 'أو تاريخ محدد')} title={t('Or pick an exact expiry', 'أو اختر انتهاءً محدداً')} value={f.custom} onChange={(e) => setF({ ...f, custom: e.target.value })} />
+            </div>
+          </div>
+        </div>
+        {companies && !companies.length && <p className="text-sm text-warn">{t('An administrator must add companies first (Administration → Companies).', 'يجب أن يضيف المدير الشركات أولاً (الإدارة ← الشركات).')}</p>}
+        <div className="flex justify-end"><BusyButton busy={busy} disabled={!f.companyId}>{t('Issue pass', 'إصدار البطاقة')}</BusyButton></div>
+      </form>
+
+      <section className="card !p-0">
+        <div className="flex flex-wrap items-center gap-2 border-b border-ink/10 p-4">
+          <h2 className="me-auto text-lg font-bold">{t('Pass records', 'سجل البطاقات')}</h2>
+          <div className="relative w-full sm:w-72"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !ps-9" placeholder={t('Search guest, room or company', 'ابحث بالضيف أو الغرفة أو الشركة')} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <div className="flex gap-2">{(['active', 'all'] as const).map((v) => <button key={v} className={`btn-sm ${view === v ? 'btn' : 'btn-ghost'}`} onClick={() => { if (v !== view) { setList(null); setView(v); } }}>{v === 'active' ? t('Active', 'النشطة') : t('All records', 'كل السجلات')}</button>)}</div>
+        </div>
+        <DataTable rows={shown} cols={cols} rowKey={(w) => w.id} onRowClick={(w) => openRecord(w.id)} empty={t('No records found.', 'لا توجد سجلات.')} />
+        <p className="border-t border-ink/10 p-3 text-xs text-ink/50">{opening ? t('Opening…', 'جارٍ الفتح…') : t('Select a record to see its QR code, history and actions.', 'اختر سجلاً لعرض الرمز والسجل والإجراءات.')}</p>
+      </section>
+
+      {issued && (
+        <Modal title={`${t('Pass ready', 'البطاقة جاهزة')} · ${issued.guest}`} onClose={() => setIssued(null)}>
+          <div className="space-y-3 text-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={issued.qr} alt="QR" className="mx-auto h-64 w-64" />
+            <p className="text-sm text-ink/70">{t('The guest scans this with their phone camera to open their card.', 'يمسح الضيف الرمز بكاميرا هاتفه لفتح بطاقته.')}</p>
+            <SendPanel target={{ room: issued.room, id: issued.id, token: issued.token, url: issued.url, guest: issued.guest, balance: issued.balance, expiresAt: issued.expiresAt, phone: issued.phone, email: issued.email }} org={me?.org ?? ''} emailEnabled={!!me?.emailEnabled} onSaved={load} />
+          </div>
+        </Modal>
+      )}
+
+      {sel && selInfo && (
+        <Modal wide title={sel.wallet.guestName} onClose={() => setSel(null)}>
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm text-ink/70">{sel.wallet.company} · {sel.wallet.roomOrRef}</div><Badge tone={selInfo[0]}>{selInfo[1]}</Badge></div>
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div className="text-4xl font-bold tabular-nums">{sel.wallet.balance}<span className="ms-2 text-base font-medium text-ink/50">/ {sel.wallet.initial} SAR</span></div>
+              <div className="text-sm text-ink/60">{t('Expires', 'ينتهي')}: {dt(sel.wallet.expiresAt)}</div>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-[auto_1fr]">
+              <div className="text-center">
+                <div className="mb-2 inline-flex rounded-xl bg-ink/5 p-1">
+                  {(['link', 'scan'] as const).map((m) => <button key={m} className={`rounded-lg px-3 py-1 text-xs font-semibold ${mode === m ? 'bg-white shadow-sm' : 'text-ink/60'}`} onClick={() => setMode(m)}>{m === 'link' ? t('Guest link', 'رابط الضيف') : t('Cashier code', 'رمز الكاشير')}</button>)}
+                </div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={mode === 'link' ? qrs.link : qrs.scan} alt="QR" className="mx-auto h-52 w-52 rounded-xl border border-ink/10" />
+                <p className="mx-auto mt-1 max-w-[13rem] text-xs text-ink/50">{mode === 'link' ? t('Guest scans to open their card.', 'يمسحه الضيف لفتح بطاقته.') : t('The code the cashier scans to take payment.', 'الرمز الذي يمسحه الكاشير للدفع.')}</p>
+              </div>
+              <div className="space-y-3">
+                {canAct && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {sel.wallet.status === 'ACTIVE' && <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'TOPUP')}><Plus size={14} />{t('Top up', 'شحن')}</button>}
+                    <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'EXTEND')}><CalendarPlus size={14} />{t('Extend', 'تمديد')}</button>
+                    {sel.wallet.status === 'ACTIVE' && <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'STOP')}><PauseCircle size={14} />{t('Stop card', 'إيقاف')}</button>}
+                    {sel.wallet.status === 'SUSPENDED' && <button disabled={busy} className="btn btn-sm" onClick={() => act(sel.wallet.id, 'RESUME')}><PlayCircle size={14} />{t('Resume card', 'استئناف')}</button>}
+                    <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'REPLACE_QR')}><RefreshCw size={14} />{t('Replace QR', 'استبدال الرمز')}</button>
+                    {sel.wallet.status !== 'EXPIRED' && <button disabled={busy} className="btn-danger btn-sm" onClick={() => act(sel.wallet.id, 'CANCEL')}><XCircle size={14} />{t('Cancel card', 'إلغاء البطاقة')}</button>}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <SendPanel target={{ room: sel.wallet.roomOrRef, id: sel.wallet.id, token: sel.wallet.token, url: sel.url, guest: sel.wallet.guestName, balance: sel.wallet.balance, expiresAt: sel.wallet.expiresAt, phone: sel.wallet.phone, email: sel.wallet.email }} org={me?.org ?? ''} emailEnabled={!!me?.emailEnabled} onSaved={() => { load(); openRecord(sel.wallet.id, true); }} />
+
+            <div>
+              <h3 className="mb-2 text-sm font-bold">{t('History', 'السجل')}</h3>
+              <ul className="divide-y divide-ink/10 rounded-xl border border-ink/10">
+                {sel.transactions.map((x) => (
+                  <li key={x.id} className="flex items-start justify-between gap-3 p-3 text-sm">
+                    <div className="min-w-0">
+                      <div className="font-semibold">{typeLabel(x.type)}{x.restaurant ? ` · ${x.restaurant}` : ''} {x.cancelled && <Badge tone="warn">{t('Cancelled', 'ملغاة')}</Badge>} {x.status === 'DECLINED' && <Badge tone="bad">{t('Declined', 'مرفوضة')}</Badge>}</div>
+                      <div className="text-xs text-ink/50">{dt(x.at)}{x.actor ? ` · ${x.actor}` : ''}{x.reason ? ` · ${x.reason}` : ''}</div>
+                      {x.cancelled && <div className="mt-1 text-xs text-warn">{t('Cancelled by', 'أُلغيت بواسطة')} {x.cancelled.by ?? '—'} · {dt(x.cancelled.at)} · {x.cancelled.creditReturned ? t('credit returned to the guest', 'أُعيد الرصيد للضيف') : t('credit not returned (pass was no longer active)', 'لم يُعد الرصيد (البطاقة غير نشطة)')}</div>}
+                    </div>
+                    <span className={`shrink-0 font-bold tabular-nums ${x.status === 'DECLINED' || x.cancelled ? 'text-ink/40 line-through' : x.type === 'ISSUANCE' ? 'text-ok' : ''}`}>{x.type === 'ISSUANCE' ? '+' : x.type === 'REDEMPTION' && x.status === 'APPROVED' ? '−' : ''}{x.amount}</span>
+                  </li>
+                ))}
+                {!sel.transactions.length && <li className="p-4 text-center text-sm text-ink/50">{t('No activity yet.', 'لا يوجد نشاط.')}</li>}
+              </ul>
+              <p className="mt-2 text-xs text-ink/50">{t('Charges made at a merchant can only be cancelled by that merchant’s cashier.', 'العمليات لدى التاجر لا يلغيها إلا كاشير التاجر.')}</p>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}

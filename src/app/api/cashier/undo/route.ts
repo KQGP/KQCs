@@ -1,0 +1,15 @@
+import { NextResponse } from 'next/server';
+import { audit, cashierGuard } from '@/lib/auth';
+import { reverseTransaction } from '@/lib/ledger';
+
+export async function POST(req: Request) {
+  const g = await cashierGuard(); if (g.res) return g.res;
+  try {
+    const { txId } = await req.json();
+    const r = await reverseTransaction({ txId: String(txId), actor: `${g.r.name} (cashier)`, restaurantId: g.r.id, windowMinutes: 10 });
+    await audit({ name: `${g.r.name} (cashier)`, role: 'CASHIER' }, 'tx.reverse', String(txId), { creditRestored: r.restored });
+    return NextResponse.json(r);
+  } catch (e: any) {
+    return NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
+  }
+}
