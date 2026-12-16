@@ -1,13 +1,13 @@
 # KQCs card display + NFC (ESP32)
 
-Shows the selected card (QR code, name, balance) on a 320x240 screen so the customer can scan it or photograph it,
+Shows the selected card on an upright **240 x 320** screen: **KQCs** and the customer's details on top, the QR code below, so the customer can scan it or photograph it,
 and (optionally) writes the card link to an **ST25DV16K** NFC tag so a phone can tap to open it.
 
 **Status:** the protocol and NFC encoding are tested on a PC (`firmware/tests`). The screen and I2C parts have **not** been run on real
 hardware by me, so expect to adjust a pin or two on first start.
 
 ## How it works
-1. In the website, the browser draws the whole screen (QR, name, balance; Arabic works) as a 320x240 black-and-white picture.
+1. In the website, the browser draws the whole screen (KQCs, name, room, balance, expiry, QR; Arabic works) as a 240x320 black-and-white picture.
 2. It sends that picture to the ESP32 over USB (one text line, 921600 baud). The ESP32 shows it.
 3. If an ST25DV16K is connected, the ESP32 also writes the card link into the tag.
 4. The board answers `hello` with `{"device":"KQCS-DISPLAY", ...}`. That is how the website knows it is the right device.
@@ -17,7 +17,7 @@ that once, no website can skip it). After that, it reconnects automatically on p
 Works in Chrome or Edge on a PC (Web Serial is not available in Safari/Firefox or on phones). Close the Arduino Serial Monitor first: only one program can use the port.
 
 ## What you need
-- ESP32 board with a built-in 320x240 screen. The sketch is preset for the common **ESP32-2432S028R "Cheap Yellow Display" (CYD)**.
+- ESP32 board with a built-in 240x320 (mounted upright) screen. The sketch is preset for the common **ESP32-2432S028R "Cheap Yellow Display" (CYD)**.
   Other boards: edit the pins in the `CUSTOM` block at the top of `kqcs-display.ino`.
 - Optional: ST25DV16K breakout (I2C) with its antenna.
 
@@ -27,7 +27,18 @@ Works in Chrome or Edge on a PC (Web Serial is not available in Safari/Firefox o
 3. Open `firmware/kqcs-display/kqcs-display.ino` (keep the `.h` files next to it) -> Upload.
 4. The screen shows **KQCs / Ready for the next card**.
 
-If the picture is upside down: set `ROTATION` to `3`. If colours look inverted or the screen is blank: switch `PANEL_ILI9341` to `PANEL_ST7789` (the CYD with two USB ports).
+## If the screen looks wrong (reversed letters, scrambled pixels, wrong colours)
+You do **not** need to re-flash. In the website: sidebar -> *Card display* -> **Display setup**. Press **Show test pattern**: the big **F** must read normally, the colour boxes must match their letters, and the grid at the bottom must be clean. Then change the settings and press **Save and restart display**.
+
+| What you see | Change |
+|---|---|
+| Letters reversed / mirrored | Tick **Mirror** |
+| Scrambled pixels in part of the screen, or the picture is garbage | Switch **Display chip** (ST7789 <-> ILI9341). Boards with two USB ports are usually ST7789 |
+| White looks black and black looks white | **Colours inverted**: On / Off |
+| Red and blue swapped | Tick **Swap red and blue** |
+| Upside down or sideways | **Rotation** |
+
+The settings are saved in the board, so they survive power-offs. The pin numbers (SPI and backlight) are the only things still set in the code: if the screen stays completely dark, check them against your board's documentation.
 
 ## NFC wiring (ST25DV16K -> ESP32)
 | ST25DV | ESP32 |
@@ -44,6 +55,7 @@ writes one if it is missing. You can check the result with ST's free "ST25 NFC T
 ## Commands (one JSON line each; the website sends them)
 `{"cmd":"hello","seq":1}` -> identity. `{"cmd":"show","seq":2,"bmp":"<base64, 9600 bytes>","url":"https://..."}` -> draw + write tag.
 `{"cmd":"nfc","url":"..."}` -> tag only. `{"cmd":"clear"}` -> idle screen and empty tag.
+`{"cmd":"test"}` -> test pattern. `{"cmd":"getconfig"}` / `{"cmd":"config","panel":"st7789","invert":-1,"rgb":0,"rot":0,"mirror":0}` -> read / save display settings (the board restarts).
 Privacy: the website clears the screen when you close the card and after 5 minutes.
 
 ## Troubleshooting

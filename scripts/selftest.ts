@@ -107,10 +107,10 @@ const ok = (name: string, cond: boolean, extra = '') => { if (!cond) failed++; c
 
   // ---- display picture + branding ----
   const { packMono, qrLayout } = await import('../src/lib/cardframe');
-  const px = new Uint8Array(320 * 240 * 4).fill(255); const dot = (x: number, y: number) => { const i = (y * 320 + x) * 4; px[i] = px[i + 1] = px[i + 2] = 0; };
-  dot(0, 0); dot(9, 1); dot(319, 239);
+  const px = new Uint8Array(240 * 320 * 4).fill(255); const dot = (x: number, y: number) => { const i = (y * 240 + x) * 4; px[i] = px[i + 1] = px[i + 2] = 0; };
+  dot(0, 0); dot(9, 1); dot(239, 319);
   const mono = packMono(px);
-  ok('display picture: 9,600 bytes, leftmost pixel = highest bit', mono.length === 9600 && mono[0] === 0x80 && mono[41] === 0x40 && mono[9599] === 0x01 && mono[1] === 0);
+  ok('display picture: 240x320 upright = 9,600 bytes, leftmost pixel = highest bit', mono.length === 9600 && mono[0] === 0x80 && mono[31] === 0x40 && mono[9599] === 0x01 && mono[1] === 0);
   ok('QR is drawn with whole-pixel modules (4px for a typical card link)', qrLayout(53).scale === 4 && qrLayout(49).scale === 4 && qrLayout(57).scale === 3);
   ok('QR too big for the display is refused', (() => { try { qrLayout(121); return false; } catch { return true; } })());
   const { orgName, APP_NAME } = await import('../src/lib/brand');

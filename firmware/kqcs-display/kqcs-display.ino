@@ -1,94 +1,149 @@
 /*
-  KQCs card display
-  ESP32 + 320x240 screen (+ optional ST25DV16K NFC tag)
+  KQCs card display  (ESP32 + 240x320 screen mounted upright, + optional ST25DV16K NFC tag)
 
-  The website draws the whole screen (QR code, name, balance - Arabic works too) and sends it as one small
-  black-and-white picture over USB. This sketch shows it, answers "who are you?", and (if an ST25DV16K is
-  wired up) writes the card link to the NFC tag so a phone can tap to open it.
+  The website draws the whole screen (KQCs, customer details, QR code - Arabic works too) and sends it as one small
+  black-and-white picture over USB. This sketch shows it, answers "who are you?", and (if an ST25DV16K is wired up)
+  writes the card link to the NFC tag so a phone can tap to open it.
 
-  Libraries (Arduino IDE > Library Manager):  "LovyanGFX" by lovyan03
-  Board: "ESP32 Dev Module"   Upload speed: 460800 or lower if uploads fail
-  See firmware/README.md for wiring and troubleshooting.
+  The display driver, colours, rotation and mirroring are NOT fixed in the code: they are saved in the board's memory and
+  you change them from the website (sidebar > Card display > Display setup), with a test pattern to check the result.
+
+  Library (Arduino IDE > Library Manager):  "LovyanGFX" by lovyan03
+  Board: "ESP32 Dev Module"   See firmware/README.md for wiring and troubleshooting.
 */
 #include <Arduino.h>
+#include <Preferences.h>
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
 #include "protocol.h"
 #include "nfc_st25dv.h"
 
-#define FW_VERSION "1.0.0"
+#define FW_VERSION "1.1.0"
 #define DEVICE_ID  "KQCS-DISPLAY"
 
-// ============================ 1. YOUR BOARD ============================
-#define BOARD_CYD        // "Cheap Yellow Display" ESP32-2432S028R, 2.8" 320x240. For any other board: comment this out and edit CUSTOM.
-
+// ============================ YOUR BOARD'S PINS ============================
+// Preset: ESP32-2432S028R "Cheap Yellow Display" (CYD). Other boards: edit the CUSTOM block.
+#define BOARD_CYD
 #if defined(BOARD_CYD)
-  #define PANEL_ILI9341                 // the CYD with TWO USB ports usually has an ST7789: use PANEL_ST7789 instead
   static const int PIN_SCLK = 14, PIN_MOSI = 13, PIN_MISO = 12, PIN_DC = 2, PIN_CS = 15, PIN_RST = -1, PIN_BL = 21;
-  static const int NFC_SDA = 27, NFC_SCL = 22;   // CYD "CN1" connector (check your board's pin labels)
-  static const int ROTATION = 1;                 // landscape. If the picture is upside down use 3
+  static const int NFC_SDA = 27, NFC_SCL = 22;   // CYD "CN1" connector (not GPIO 21: that is the backlight)
 #else  // CUSTOM
-  #define PANEL_ILI9341                 // or PANEL_ST7789
   static const int PIN_SCLK = 18, PIN_MOSI = 23, PIN_MISO = -1, PIN_DC = 27, PIN_CS = 14, PIN_RST = 33, PIN_BL = 32;
   static const int NFC_SDA = 21, NFC_SCL = 22;
-  static const int ROTATION = 1;
 #endif
-// ======================================================================
+// ===========================================================================
 
-static const int SCREEN_W = 320, SCREEN_H = 240;
-static const size_t BITMAP_BYTES = (SCREEN_W / 8) * SCREEN_H;   // 9600: one bit per pixel
 static const size_t MAX_LINE = 24000;
 
+// ---- display settings, saved in the board's memory and changed from the website ----
+struct DisplayCfg {
+  bool st7789 = true;     // driver chip: ST7789 (newer boards) or ILI9341 (older ones)
+  int  invert = -1;       // -1 = automatic for the chip, 0 = off, 1 = on  (fixes inverted colours)
+  bool rgbSwap = false;   // swap red and blue
+  int  rot = 0;           // 0 = upright (240 wide x 320 high), 1, 2 = upside down, 3
+  bool mirror = false;    // mirror the picture (fixes reversed letters)
+};
+static DisplayCfg dcfg;
+static Preferences prefs;
+
+static void loadCfg() {
+  prefs.begin("kqcs", true);
+  dcfg.st7789 = prefs.getUChar("panel", 1) == 1;
+  dcfg.invert = prefs.getChar("inv", -1);
+  dcfg.rgbSwap = prefs.getUChar("rgb", 0) == 1;
+  dcfg.rot = prefs.getUChar("rot", 0) & 3;
+  dcfg.mirror = prefs.getUChar("mir", 0) == 1;
+  prefs.end();
+}
+static void saveCfg() {
+  prefs.begin("kqcs", false);
+  prefs.putUChar("panel", dcfg.st7789 ? 1 : 0);
+  prefs.putChar("inv", (int8_t)dcfg.invert);
+  prefs.putUChar("rgb", dcfg.rgbSwap ? 1 : 0);
+  prefs.putUChar("rot", (uint8_t)dcfg.rot);
+  prefs.putUChar("mir", dcfg.mirror ? 1 : 0);
+  prefs.end();
+}
+
 class LGFX : public lgfx::LGFX_Device {
-#if defined(PANEL_ST7789)
-  lgfx::Panel_ST7789 panel;
-#else
-  lgfx::Panel_ILI9341 panel;
-#endif
+  lgfx::Panel_ILI9341 ili;
+  lgfx::Panel_ST7789 st;
   lgfx::Bus_SPI bus;
   lgfx::Light_PWM light;
  public:
-  LGFX() {
+  explicit LGFX(const DisplayCfg& d) {
     { auto c = bus.config();
       c.spi_host = SPI2_HOST; c.spi_mode = 0; c.freq_write = 40000000; c.freq_read = 16000000;
       c.spi_3wire = false; c.use_lock = true; c.dma_channel = SPI_DMA_CH_AUTO;
       c.pin_sclk = PIN_SCLK; c.pin_mosi = PIN_MOSI; c.pin_miso = PIN_MISO; c.pin_dc = PIN_DC;
-      bus.config(c); panel.setBus(&bus); }
-    { auto c = panel.config();
+      bus.config(c); }
+    lgfx::Panel_Device* p = d.st7789 ? static_cast<lgfx::Panel_Device*>(&st) : static_cast<lgfx::Panel_Device*>(&ili);
+    p->setBus(&bus);
+    { auto c = p->config();
       c.pin_cs = PIN_CS; c.pin_rst = PIN_RST; c.pin_busy = -1;
       c.panel_width = 240; c.panel_height = 320; c.offset_x = 0; c.offset_y = 0; c.offset_rotation = 0;
-      c.dummy_read_pixel = 8; c.dummy_read_bits = 1; c.readable = true;
-#if defined(PANEL_ST7789)
-      c.invert = true;
-#else
-      c.invert = false;
-#endif
-      c.rgb_order = false; c.dlen_16bit = false; c.bus_shared = false;
-      panel.config(c); }
+      c.dummy_read_pixel = 8; c.dummy_read_bits = 1; c.readable = false;
+      c.invert = d.invert >= 0 ? (d.invert == 1) : d.st7789;
+      c.rgb_order = d.rgbSwap; c.dlen_16bit = false; c.bus_shared = false;
+      p->config(c); }
     { auto c = light.config();
       c.pin_bl = PIN_BL; c.invert = false; c.freq = 44100; c.pwm_channel = 7;
-      light.config(c); panel.setLight(&light); }
-    setPanel(&panel);
+      light.config(c); p->setLight(&light); }
+    setPanel(p);
   }
 };
 
-static LGFX tft;
+static LGFX* tft = nullptr;
 static St25dv nfc;
 static std::string line;
 static bool overflow = false;
 
+static int W() { return tft->width(); }
+static int H() { return tft->height(); }
+
 static void centered(const char* text, int y, int size) {
-  tft.setTextSize(size);
-  tft.drawString(text, (SCREEN_W - tft.textWidth(text)) / 2, y);
+  tft->setTextSize(size);
+  tft->drawString(text, (W() - tft->textWidth(text)) / 2, y);
 }
 
 static void drawIdle() {
-  tft.fillScreen(TFT_BLACK);
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  centered("KQCs", 70, 5);
-  centered("Ready for the next card", 135, 2);
-  tft.setTextColor(nfc.isPresent() ? TFT_GREEN : TFT_DARKGREY, TFT_BLACK);
-  centered(nfc.isPresent() ? "NFC tag ready" : "No NFC tag found", 185, 1);
+  tft->fillScreen(TFT_BLACK);
+  tft->setTextColor(TFT_WHITE, TFT_BLACK);
+  centered("KQCs", H() / 2 - 50, 5);
+  centered("Ready for the next card", H() / 2 + 10, 1);
+  tft->setTextColor(nfc.isPresent() ? TFT_GREEN : TFT_DARKGREY, TFT_BLACK);
+  centered(nfc.isPresent() ? "NFC tag ready" : "No NFC tag found", H() / 2 + 40, 1);
+}
+
+// Shows what a correct screen looks like: the big F must read normally, the colours must match their names.
+static void drawTest() {
+  const int w = W(), h = H();
+  tft->startWrite();
+  tft->fillScreen(TFT_WHITE);
+  tft->drawRect(0, 0, w, h, TFT_BLACK);
+  tft->drawRect(1, 1, w - 2, h - 2, TFT_BLACK);
+  tft->setTextColor(TFT_BLACK, TFT_WHITE);
+  tft->setTextSize(9);  tft->drawString("F", 12, 12);
+  tft->setTextSize(2);  tft->drawString("TOP-LEFT", 90, 20);
+  tft->setTextSize(3);  tft->drawString("KQCs", 90, 48);
+  tft->setTextSize(1);  tft->drawString("The big F must look normal.", 8, 98);
+  const uint32_t cols[5] = { TFT_RED, TFT_GREEN, TFT_BLUE, TFT_BLACK, TFT_WHITE };
+  const char* names[5] = { "R", "G", "B", "K", "W" };
+  const int bw = (w - 8) / 5;
+  for (int i = 0; i < 5; ++i) {
+    tft->fillRect(4 + i * bw, 120, bw, 44, cols[i]);
+    tft->drawRect(4 + i * bw, 120, bw, 44, TFT_BLACK);
+    tft->setTextColor(i == 3 ? TFT_WHITE : TFT_BLACK, cols[i]);
+    tft->setTextSize(2); tft->drawString(names[i], 4 + i * bw + bw / 2 - 5, 134);
+  }
+  tft->setTextColor(TFT_BLACK, TFT_WHITE);
+  tft->setTextSize(1);  tft->drawString("Red, green, blue, black, white", 8, 170);
+  char b[48];
+  snprintf(b, sizeof(b), "%dx%d  %s", w, h, dcfg.st7789 ? "ST7789" : "ILI9341");
+  tft->drawString(b, 8, 184);
+  for (int y = 200; y < h - 4; y += 8) tft->drawFastHLine(4, y, w - 8, TFT_BLACK);   // a fine grid: stray pixels would show here
+  for (int x = 4; x < w - 4; x += 8) tft->drawFastVLine(x, 200, h - 204, TFT_BLACK);
+  tft->endWrite();
 }
 
 static void reply(const char* cmd, long seq, bool ok, const char* extra = "") {
@@ -108,6 +163,11 @@ static const char* nfcText(St25dv::Result r) {
   }
 }
 
+static void cfgJson(char* out, size_t n) {
+  snprintf(out, n, "\"panel\":\"%s\",\"invert\":%d,\"rgb\":%d,\"rot\":%d,\"mirror\":%d,\"w\":%d,\"h\":%d",
+           dcfg.st7789 ? "st7789" : "ili9341", dcfg.invert, dcfg.rgbSwap ? 1 : 0, dcfg.rot, dcfg.mirror ? 1 : 0, W(), H());
+}
+
 static void handleLine(const std::string& text) {
   long seq = -1;
   kqcs::jsonGetLong(text, "seq", seq);
@@ -115,9 +175,9 @@ static void handleLine(const std::string& text) {
   if (!kqcs::jsonGetString(text, "cmd", cmd)) { reply("unknown", seq, false, "\"error\":\"no command\""); return; }
 
   if (cmd == "hello") {                                // identity: lets the website find this device
-    char extra[160];
-    snprintf(extra, sizeof(extra), "\"device\":\"%s\",\"fw\":\"%s\",\"w\":%d,\"h\":%d,\"nfc\":%s",
-             DEVICE_ID, FW_VERSION, SCREEN_W, SCREEN_H, nfc.isPresent() ? "true" : "false");
+    char extra[200], c[120];
+    cfgJson(c, sizeof(c));
+    snprintf(extra, sizeof(extra), "\"device\":\"%s\",\"fw\":\"%s\",\"nfc\":%s,%s", DEVICE_ID, FW_VERSION, nfc.isPresent() ? "true" : "false", c);
     reply("hello", seq, true, extra);
     return;
   }
@@ -125,14 +185,16 @@ static void handleLine(const std::string& text) {
   if (cmd == "show") {
     std::string b64, url;
     std::vector<uint8_t> bmp;
-    if (!kqcs::jsonGetString(text, "bmp", b64) || !kqcs::base64Decode(b64, bmp) || bmp.size() != BITMAP_BYTES) {
+    const int w = W(), h = H();
+    const size_t need = (size_t)(w / 8) * h;           // one bit per pixel
+    if (!kqcs::jsonGetString(text, "bmp", b64) || !kqcs::base64Decode(b64, bmp) || bmp.size() != need) {
       reply("show", seq, false, "\"error\":\"bad picture\"");
       return;
     }
-    tft.startWrite();
-    tft.fillScreen(TFT_WHITE);
-    tft.drawBitmap(0, 0, bmp.data(), SCREEN_W, SCREEN_H, TFT_BLACK);   // 1 = black pixel, leftmost pixel = highest bit
-    tft.endWrite();
+    tft->startWrite();
+    tft->fillScreen(TFT_WHITE);
+    tft->drawBitmap(0, 0, bmp.data(), w, h, TFT_BLACK);   // 1 = black pixel, leftmost pixel = highest bit
+    tft->endWrite();
     char extra[48];
     if (kqcs::jsonGetString(text, "url", url) && !url.empty()) snprintf(extra, sizeof(extra), "\"nfc\":\"%s\"", nfcText(nfc.writeUrl(url)));
     else snprintf(extra, sizeof(extra), "\"nfc\":\"skipped\"");
@@ -157,16 +219,37 @@ static void handleLine(const std::string& text) {
     return;
   }
 
+  if (cmd == "test") { drawTest(); reply("test", seq, true); return; }
+
+  if (cmd == "getconfig") { char c[120]; cfgJson(c, sizeof(c)); reply("getconfig", seq, true, c); return; }
+
+  if (cmd == "config") {                               // save the settings and restart the board so they take effect
+    std::string panel; long v = 0;
+    if (kqcs::jsonGetString(text, "panel", panel)) dcfg.st7789 = (panel == "st7789");
+    if (kqcs::jsonGetLong(text, "invert", v)) dcfg.invert = (v < 0) ? -1 : (v ? 1 : 0);
+    if (kqcs::jsonGetLong(text, "rgb", v)) dcfg.rgbSwap = (v != 0);
+    if (kqcs::jsonGetLong(text, "rot", v)) dcfg.rot = (int)(v & 3);
+    if (kqcs::jsonGetLong(text, "mirror", v)) dcfg.mirror = (v != 0);
+    saveCfg();
+    reply("config", seq, true);
+    Serial.flush();
+    delay(150);
+    ESP.restart();
+    return;
+  }
+
   reply("unknown", seq, false, "\"error\":\"unknown command\"");
 }
 
 void setup() {
   Serial.setRxBufferSize(32768);                       // the picture arrives as one long line
   Serial.begin(921600);
-  tft.init();
-  tft.setRotation(ROTATION);
-  tft.setBrightness(255);
-  tft.setTextWrap(false);
+  loadCfg();
+  tft = new LGFX(dcfg);
+  tft->init();
+  tft->setRotation(dcfg.rot | (dcfg.mirror ? 4 : 0));  // 4..7 are the mirrored versions of 0..3
+  tft->setBrightness(255);
+  tft->setTextWrap(false);
   nfc.begin(NFC_SDA, NFC_SCL);                         // fine if no tag is connected
   line.reserve(16384);
   drawIdle();
