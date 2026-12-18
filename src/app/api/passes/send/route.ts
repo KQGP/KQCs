@@ -6,7 +6,7 @@ import { cleanEmail, isEmail, normalizePhone } from '@/lib/contact';
 import { buildPassEmail, emailConfigured, sendMail } from '@/lib/mailer';
 import { googleConfigured } from '@/lib/google';
 import { fmt } from '@/lib/money';
-import { orgName } from '@/lib/brand';
+import { appUrl, orgName } from '@/lib/brand';
 export const runtime = 'nodejs';
 
 /**
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     if (!emailConfigured()) return NextResponse.json({ error: 'Email is not set up yet. Add the SMTP settings in Vercel (see the README).' }, { status: 503 });
     const to = cleanEmail(b.to);
     if (!isEmail(to)) throw new Error('That email address does not look valid');
-    const base = process.env.APP_URL;
+    const base = appUrl();
     const qr = await QRCode.toBuffer(w.passToken, { width: 600, margin: 2, errorCorrectionLevel: 'M', type: 'png' });
     const msg = buildPassEmail({
       to, org: orgName(), guest: w.guestName, company: w.company.name, balance: fmt(w.currentBalance), expiresAt: w.expiresAt,

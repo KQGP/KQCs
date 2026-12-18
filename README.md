@@ -49,6 +49,9 @@ The guest page has an **Add to Google Wallet** button (Android; Google Wallet on
 ## Self-test
 `npm run selftest` checks phone/email cleanup, the Google Wallet calls, the email, and who may open which page (no database needed).
 
+## Changing the website address (domain)
+Nothing about the address is stored in the database: every QR code and link is built when it is shown, from the `APP_URL` setting in Vercel. To move to a new domain: Vercel -> Settings -> Environment Variables -> edit `APP_URL` to the new address (for example `https://kqcs.example.com`) -> Redeploy. All existing cards then show the new links. Links already sent by WhatsApp or email keep the old address, so keep the old address working or send them again. The cashier's code QR contains no address at all, and the cashier scanner ignores the domain in a link, so scanning is never affected.
+
 ## Setup
 1. Supabase project → copy the pooled (6543) and session (5432) connection strings.
 2. Run the SQL files in `prisma/migrations` (or the `update-*-parts.sql` files) in the Supabase SQL Editor.

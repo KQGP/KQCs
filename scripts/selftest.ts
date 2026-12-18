@@ -118,6 +118,19 @@ const ok = (name: string, cond: boolean, extra = '') => { if (!cond) failed++; c
   ok('old HOTEL_NAME setting still names the organisation', orgName() === 'GT' && APP_NAME === 'KQCs');
   delete process.env.HOTEL_NAME; ok('default organisation name is the app name', orgName() === 'KQCs');
 
+  // ---- the site address (nothing is stored in the database; it is built from the setting) ----
+  const { appUrl } = await import('../src/lib/brand');
+  const keep = process.env.APP_URL;
+  process.env.APP_URL = 'https://kqcs.example.com/';
+  ok('address: trailing slash removed', appUrl() === 'https://kqcs.example.com');
+  process.env.APP_URL = 'kqcs.example.com';
+  ok('address: missing https:// added', appUrl() === 'https://kqcs.example.com');
+  delete process.env.APP_URL; process.env.VERCEL_PROJECT_PRODUCTION_URL = 'kqcs.vercel.app';
+  ok("address: falls back to Vercel's production domain when APP_URL is empty", appUrl() === 'https://kqcs.vercel.app');
+  delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  ok('address: empty when nothing is set', appUrl() === '');
+  process.env.APP_URL = keep;
+
   console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nAll checks passed');
   process.exit(failed ? 1 : 0);
 })();

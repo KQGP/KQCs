@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db';
 import { verifyPassToken } from '@/lib/tokens';
 import { googleConfigured } from '@/lib/google';
 import PassCard from './PassCard';
-import { orgName } from '@/lib/brand';
+import { appUrl, orgName } from '@/lib/brand';
 export const dynamic = 'force-dynamic';
 
 // The preview WhatsApp (and other apps) show under the link: title + the QR picture.
@@ -12,7 +12,7 @@ export async function generateMetadata({ params }: { params: { pass_token: strin
   const hotel = orgName();
   const w = await prisma.guestWallet.findUnique({ where: { passToken: params.pass_token }, select: { guestName: true } });
   if (!w) return { title: hotel, robots: { index: false, follow: false } };
-  const base = process.env.APP_URL ?? '';
+  const base = appUrl();
   const title = `${hotel} · ${w.guestName}`.slice(0, 60);
   const description = 'Prepaid card · بطاقة رصيد. Show this QR code to the cashier.';
   const image = { url: `${base}/api/passes/${params.pass_token}/qr`, width: 600, height: 600, alt: 'QR code' };

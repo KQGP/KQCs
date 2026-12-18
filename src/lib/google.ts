@@ -2,7 +2,7 @@ import { SignJWT, importPKCS8 } from 'jose';
 import { GoogleAuth } from 'google-auth-library';
 import type { GuestWallet } from '@prisma/client';
 import { fmt } from './money';
-import { orgName } from './brand';
+import { appUrl, orgName } from './brand';
 
 export const googleConfigured = () => !!(process.env.GOOGLE_SERVICE_ACCOUNT_JSON && process.env.GOOGLE_WALLET_ISSUER_ID);
 const creds = () => JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON!) as { client_email: string; private_key: string };
@@ -38,7 +38,7 @@ export function dynamicFields(w: GuestWallet, companyName: string) {
       { id: 'valid', header: 'VALID UNTIL', body: when(w.expiresAt) }
     ],
     validTimeInterval: { end: { date: w.expiresAt.toISOString() } },
-    linksModuleData: { uris: [{ id: 'card', uri: `${process.env.APP_URL}/pass/${w.passToken}`, description: 'Open my card' }] }
+    linksModuleData: { uris: [{ id: 'card', uri: `${appUrl()}/pass/${w.passToken}`, description: 'Open my card' }] }
   };
 }
 
@@ -66,7 +66,7 @@ export async function upsertObject(w: GuestWallet, companyName: string) {
 export async function saveJwt(w: Pick<GuestWallet, 'serialNumber'>): Promise<string> {
   const c = creds();
   const key = await importPKCS8(c.private_key, 'RS256');
-  return new SignJWT({ iss: c.client_email, aud: 'google', typ: 'savetowallet', origins: [process.env.APP_URL], payload: { genericObjects: [{ id: objectId(w) }] } })
+  return new SignJWT({ iss: c.client_email, aud: 'google', typ: 'savetowallet', origins: [appUrl()], payload: { genericObjects: [{ id: objectId(w) }] } })
     .setProtectedHeader({ alg: 'RS256', typ: 'JWT' }).setIssuedAt().sign(key);
 }
 

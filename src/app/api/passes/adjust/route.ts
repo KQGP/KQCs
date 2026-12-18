@@ -5,6 +5,7 @@ import { D } from '@/lib/money';
 import { audit, guard } from '@/lib/auth';
 import { replaceQr } from '@/lib/ledger';
 import { syncWallets } from '@/lib/wallet-sync';
+import { appUrl } from '@/lib/brand';
 
 type Row = { current_balance: any; status: string; expires_at: Date; stop_reason: string | null; guest_name: string; room_or_ref: string };
 
@@ -17,7 +18,7 @@ export async function POST(req: Request) {
       const token = await replaceQr(String(id));
       const w = await prisma.guestWallet.findUnique({ where: { id: String(id) } });
       await audit(g.s, 'pass.replace_qr', `${w?.guestName} (${w?.roomOrRef})`);
-      return NextResponse.json({ ok: true, url: `${process.env.APP_URL}/pass/${token}` });
+      return NextResponse.json({ ok: true, url: `${appUrl()}/pass/${token}` });
     }
 
     // Do all database work inside the transaction with `tx` only, and write the audit entry AFTER it
