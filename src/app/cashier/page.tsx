@@ -1,12 +1,12 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Delete, Download, LogOut, ScanLine, Search, Undo2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Delete, Download, Flashlight, FlashlightOff, LogOut, RefreshCw, ScanLine, Search, SwitchCamera, Undo2 } from 'lucide-react';
 import { useLang, LangToggle } from '@/components/Lang';
 import { DateRange } from '@/components/DateRange';
 import { Badge, BusyButton, Field, Skeleton, useUI } from '@/components/ui';
 import { api, money, payNo, riyadhToday } from '@/lib/client';
 
-type Res = { status: 'APPROVED' | 'DECLINED'; amount: string; balanceAfter: string | null; guestName?: string; reason?: string; replay?: boolean; txId?: string };
+type Res = { status: 'APPROVED' | 'DECLINED'; amount: string; balanceAfter: string | null; guestName?: string; reason?: string; replay?: boolean; txId?: string; retryable?: boolean };
 type Row = { id: string; at: string; guest: string; room: string; amount: string; status: 'Paid' | 'Undone' | 'Declined'; reason: string | null; undoneAt: string | null; canUndo: boolean };
 type Hist = { payable: string; totals: { meals: number; amount: string; undone: number; declined: number }; count: number; page: number; pages: number; rows: Row[] };
 type Pay = { restaurant: string; owed: string; paidTotal: string; rows: { id: string; number: number; at: string; amount: string; note: string | null }[] };
@@ -24,12 +24,19 @@ export default function Cashier() {
   const [phase, setPhase] = useState<'keypad' | 'scan' | 'result'>('keypad');
   const [amount, setAmount] = useState('');
   const [res, setRes] = useState<Res | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [facing, setFacing] = useState<'environment' | 'user'>('environment');
+  const [torchOn, setTorchOn] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [hasMultiCam, setHasMultiCam] = useState(false);
   const today = riyadhToday();
   const [hf, setHf] = useState({ from: today, to: today, status: 'ALL', q: '', page: 1 });
   const [hist, setHist] = useState<Hist | null>(null);
   const [pays, setPays] = useState<Pay | null>(null);
   const audio = useRef<AudioContext | null>(null);
   const idemKey = useRef('');
+  const lastToken = useRef('');
+  const scannerRef = useRef<import('html5-qrcode').Html5Qrcode | null>(null);
 
   useEffect(() => { api<{ name: string }>('/api/cashier/me').then((r) => { if (r.ok) setShop(r.data.name); setChecked(true); }); }, []);
 
@@ -45,25 +52,64 @@ export default function Cashier() {
   };
 
   const doRedeem = useCallback(async (token: string) => {
-    const r = await api<Res & { error?: string }>('/api/redeem', { body: { token, amount, idempotencyKey: idemKey.current } });
-    if (r.status === 401) { setShop(null); setErr(r.data.error ?? 'Signed out'); return; }
-    const j: Res = r.ok ? r.data : { status: 'DECLINED', amount, balanceAfter: null, reason: 'Network/server error - not charged' };
-    setRes(j); setPhase('result'); beep(j.status === 'APPROVED');
+    lastToken.current = token;
+    try {
+      const r = await api<Res & { error?: string }>('/api/redeem', { body: { token, amount, idempotencyKey: idemKey.current } });
+      if (r.status === 401) { setShop(null); setErr(r.data.error ?? 'Signed out'); return; }
+      const j: Res = r.ok ? r.data : { status: 'DECLINED', amount, balanceAfter: null, reason: 'Network/server error - not charged', retryable: true };
+      setRes(j); setPhase('result'); beep(j.status === 'APPROVED');
+    } catch {
+      const j: Res = { status: 'DECLINED', amount, balanceAfter: null, reason: 'Network error - tap Retry (safe, charged once)', retryable: true };
+      setRes(j); setPhase('result'); beep(false);
+    }
   }, [amount]);
 
   useEffect(() => {
     if (phase !== 'scan') return;
     let stopped = false; let scanner: import('html5-qrcode').Html5Qrcode | null = null;
+    setTorchOn(false); setTorchSupported(false);
     (async () => {
       const { Html5Qrcode } = await import('html5-qrcode');
+      if (stopped) return;
       scanner = new Html5Qrcode('reader');
+      scannerRef.current = scanner;
       try {
-        await scanner.start({ facingMode: 'environment' }, { fps: 12, qrbox: (w, h) => { const s = Math.min(w, h) * 0.8; return { width: s, height: s }; } },
-          async (text) => { if (stopped) return; stopped = true; await scanner?.stop().catch(() => {}); doRedeem(text); }, () => {});
-      } catch { setErr(t('Camera unavailable. Allow camera access and retry.', 'الكاميرا غير متاحة. اسمح بالوصول وأعد المحاولة.')); setPhase('keypad'); }
+        await scanner.start(
+          { facingMode: facing },
+          { fps: 12, qrbox: (w, h) => { const s = Math.min(w, h) * 0.8; return { width: s, height: s }; } },
+          async (text) => { if (stopped) return; stopped = true; await scanner?.stop().catch(() => {}); doRedeem(text); },
+          () => {}
+        );
+        if (stopped) { await scanner.stop().catch(() => {}); return; }
+        try {
+          const caps = scanner.getRunningTrackCapabilities?.() as unknown as { torch?: boolean } | undefined;
+          setTorchSupported(Boolean(caps?.torch));
+        } catch { setTorchSupported(false); }
+        try {
+          const devs = await Html5Qrcode.getCameras();
+          if (!stopped) setHasMultiCam(devs.length > 1);
+        } catch { /* ignore */ }
+      } catch {
+        setErr(t('Camera unavailable. Allow camera access and retry.', 'الكاميرا غير متاحة. اسمح بالوصول وأعد المحاولة.'));
+        setPhase('keypad');
+      }
     })();
-    return () => { stopped = true; scanner?.isScanning && scanner.stop().catch(() => {}); };
-  }, [phase, doRedeem, t]);
+    return () => {
+      stopped = true;
+      scannerRef.current = null;
+      scanner?.isScanning && scanner.stop().catch(() => {});
+    };
+  }, [phase, facing, doRedeem, t]);
+
+  async function toggleTorch() {
+    const s = scannerRef.current;
+    if (!s) return;
+    const next = !torchOn;
+    try {
+      await s.applyVideoConstraints?.({ advanced: [{ torch: next } as unknown as MediaTrackConstraintSet] });
+      setTorchOn(next);
+    } catch { setTorchSupported(false); }
+  }
 
   const histQs = `from=${hf.from}&to=${hf.to}&status=${hf.status}&q=${encodeURIComponent(hf.q)}`;
   const loadHist = useCallback(async () => {
@@ -128,7 +174,12 @@ export default function Cashier() {
           {res.replay && <div className="rounded-full bg-white/20 px-4 py-1 text-sm font-semibold">{t('Duplicate scan: charged once', 'مسح مكرر: تم الخصم مرة واحدة')}</div>}
         </>) : <div className="max-w-sm text-2xl font-bold">{res.reason}</div>}
         <div className="mt-6 flex flex-col gap-3">
-          <button onClick={done} className="rounded-2xl bg-white px-12 py-4 text-xl font-bold text-ink">{t('Next customer', 'العميل التالي')}</button>
+          {!ok && res.retryable && lastToken.current && (
+            <button disabled={retrying} onClick={async () => { setRetrying(true); await doRedeem(lastToken.current); setRetrying(false); }} className="flex items-center justify-center gap-2 rounded-2xl bg-white px-12 py-4 text-xl font-bold text-ink disabled:opacity-60">
+              <RefreshCw size={18} className={retrying ? 'animate-spin' : ''} />{t('Retry charge', 'إعادة المحاولة')}
+            </button>
+          )}
+          <button onClick={done} className={!ok && res.retryable ? 'rounded-2xl border-2 border-white/60 px-12 py-3 text-base font-semibold' : 'rounded-2xl bg-white px-12 py-4 text-xl font-bold text-ink'}>{t('Next customer', 'العميل التالي')}</button>
           {ok && res.txId && <button onClick={() => undo(res.txId!, res.amount, done)} className="flex items-center justify-center gap-2 rounded-2xl border-2 border-white/60 px-12 py-3 text-base font-semibold"><Undo2 size={18} />{t('Wrong amount? Undo', 'مبلغ خاطئ؟ تراجع')}</button>}
         </div>
       </main>
@@ -161,6 +212,12 @@ export default function Cashier() {
       {tab === 'pay' && phase === 'scan' && (<>
         <div className="text-center text-4xl font-extrabold tabular-nums" dir="ltr">{amount} SAR</div>
         <div id="reader" className="overflow-hidden rounded-2xl bg-black" />
+        {(torchSupported || hasMultiCam) && (
+          <div className="grid grid-cols-2 gap-2">
+            {torchSupported && <button type="button" className={`btn-ghost ${!hasMultiCam ? 'col-span-2' : ''}`} onClick={toggleTorch}>{torchOn ? <FlashlightOff size={16} /> : <Flashlight size={16} />}{torchOn ? t('Flash off', 'إطفاء الفلاش') : t('Flash on', 'تشغيل الفلاش')}</button>}
+            {hasMultiCam && <button type="button" className={`btn-ghost ${!torchSupported ? 'col-span-2' : ''}`} onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))}><SwitchCamera size={16} />{t('Switch camera', 'تبديل الكاميرا')}</button>}
+          </div>
+        )}
         <button className="btn-ghost w-full" onClick={() => setPhase('keypad')}>{t('Cancel', 'إلغاء')}</button>
       </>)}
 

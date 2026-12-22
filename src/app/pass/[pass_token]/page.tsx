@@ -1,16 +1,47 @@
+import { cache } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/db';
 import { verifyPassToken } from '@/lib/tokens';
 import { googleConfigured } from '@/lib/google';
+import { fmt } from '@/lib/money';
 import PassCard from './PassCard';
 import { appUrl, orgName } from '@/lib/brand';
 export const dynamic = 'force-dynamic';
 
+// Shared per-request lookup so generateMetadata and PassPage hit the database only once.
+const loadPass = cache(async (token: string) =>
+  prisma.guestWallet.findUnique({
+    where: { passToken: token },
+    select: {
+      passToken: true,
+      guestName: true,
+      roomOrRef: true,
+      currentBalance: true,
+      status: true,
+      stopReason: true,
+      expiresAt: true,
+      company: { select: { name: true } },
+      transactions: {
+        where: { status: 'APPROVED', type: 'REDEMPTION' },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+        select: {
+          id: true,
+          createdAt: true,
+          amount: true,
+          restaurant: { select: { name: true } },
+          reversedBy: { select: { id: true } }
+        }
+      }
+    }
+  })
+);
+
 // The preview WhatsApp (and other apps) show under the link: title + the QR picture.
 export async function generateMetadata({ params }: { params: { pass_token: string } }): Promise<Metadata> {
   const hotel = orgName();
-  const w = await prisma.guestWallet.findUnique({ where: { passToken: params.pass_token }, select: { guestName: true } });
+  const w = await loadPass(params.pass_token);
   if (!w) return { title: hotel, robots: { index: false, follow: false } };
   const base = appUrl();
   const title = `${hotel} · ${w.guestName}`.slice(0, 60);
@@ -26,8 +57,32 @@ export async function generateMetadata({ params }: { params: { pass_token: strin
 export default async function PassPage({ params }: { params: { pass_token: string } }) {
   const parsed = await verifyPassToken(params.pass_token);
   if (!parsed) notFound();
-  const w = await prisma.guestWallet.findUnique({ where: { passToken: params.pass_token }, include: { company: true } });
+  const w = await loadPass(params.pass_token);
   if (!w) notFound(); // also the case for a QR that reception replaced
-  return <PassCard token={w.passToken} org={orgName()} guest={w.guestName} company={w.company.name} room={w.roomOrRef} walletEnabled={googleConfigured()}
-    initial={{ balance: w.currentBalance.toFixed(2), status: w.status === 'ACTIVE' && w.expiresAt.getTime() <= Date.now() ? 'EXPIRED' : w.status, stopReason: w.stopReason, expiresAt: w.expiresAt.toISOString(), history: [] }} />;
+  const base = appUrl();
+  const qrValue = base ? `${base}/pass/${w.passToken}` : w.passToken;
+  return (
+    <PassCard
+      token={w.passToken}
+      qrValue={qrValue}
+      org={orgName()}
+      guest={w.guestName}
+      company={w.company.name}
+      room={w.roomOrRef}
+      walletEnabled={googleConfigured()}
+      initial={{
+        balance: fmt(w.currentBalance),
+        status: w.status === 'ACTIVE' && w.expiresAt.getTime() <= Date.now() ? 'EXPIRED' : w.status,
+        stopReason: w.stopReason,
+        expiresAt: w.expiresAt.toISOString(),
+        history: w.transactions.map((x) => ({
+          id: x.id,
+          at: x.createdAt.toISOString(),
+          amount: fmt(x.amount),
+          restaurant: x.restaurant?.name ?? '',
+          cancelled: !!x.reversedBy
+        }))
+      }}
+    />
+  );
 }

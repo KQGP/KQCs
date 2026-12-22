@@ -18,10 +18,32 @@ export default function Invoices() {
   const [tab, setTab] = useState<'ALL' | I['status']>('ALL');
   const [cos, setCos] = useState<{ id: string; name: string }[]>(() => getCached('/api/companies?lite=1') ?? []);
   const [form, setForm] = useState<{ companyId: string; from: string; to: string; vat: string; note: string } | null>(null);
+  const [preview, setPreview] = useState<{ loading: boolean; total: number; meals: number; lines: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => { const r = await api('/api/accounting/invoices'); if (r.ok) setRows(r.data); }, []);
   useEffect(() => { load(); api('/api/companies?lite=1').then((r) => r.ok && setCos(r.data)); }, [load]);
   useRefetchOnFocus(load);
+
+  // Live invoice preview before creating (reuses cached/fast statement endpoint).
+  useEffect(() => {
+    if (!form?.companyId || !form.from || !form.to || form.from > form.to) { setPreview(null); return; }
+    const url = `/api/accounting/statement?kind=company&id=${form.companyId}&from=${form.from}&to=${form.to}`;
+    const cached = getCached<{ total: string; meals: number; lines: unknown[] }>(url);
+    if (cached) {
+      setPreview({ loading: false, total: Number(cached.total), meals: cached.meals, lines: cached.lines.length });
+      return;
+    }
+    const ac = new AbortController();
+    setPreview({ loading: true, total: 0, meals: 0, lines: 0 });
+    api<{ total: string; meals: number; lines: unknown[] }>(url, { signal: ac.signal })
+      .then((r) => {
+        if (ac.signal.aborted) return;
+        if (r.ok) setPreview({ loading: false, total: Number(r.data.total), meals: r.data.meals, lines: r.data.lines.length });
+        else setPreview(null);
+      })
+      .catch(() => { if (!ac.signal.aborted) setPreview(null); });
+    return () => ac.abort();
+  }, [form?.companyId, form?.from, form?.to]);
   const d = (s: string) => new Date(s).toLocaleDateString(lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB');
 
   const shown = rows ? rows.filter((i) => tab === 'ALL' || i.status === tab) : null;
@@ -90,6 +112,23 @@ export default function Invoices() {
               <Field label={t('To', 'إلى')}><input type="date" className="input" required value={form.to} min={form.from} onChange={(e) => setForm({ ...form, to: e.target.value })} /></Field>
             </div>
             <Field label={t('VAT %', 'نسبة الضريبة %')}><input className="input" inputMode="decimal" required value={form.vat} onChange={(e) => setForm({ ...form, vat: e.target.value })} /></Field>
+            {preview && (
+              <div className="space-y-1 rounded-xl bg-ink/[.04] p-3 text-sm">
+                {preview.loading ? <div className="text-ink/50">{t('Calculating preview…', 'جارٍ حساب المعاينة…')}</div>
+                  : preview.total <= 0 ? <div className="text-warn">{t('No billable purchases in this period.', 'لا توجد مشتريات قابلة للفوترة في هذه الفترة.')}</div>
+                  : (() => {
+                    const vatPct = Number(form.vat) || 0;
+                    const vatAmt = Math.round(preview.total * vatPct) / 100;
+                    const grand = preview.total + vatAmt;
+                    return (<>
+                      <div className="flex justify-between text-ink/70"><span>{t('Purchases', 'المشتريات')}</span><span className="tabular-nums">{preview.meals}</span></div>
+                      <div className="flex justify-between"><span>{t('Subtotal', 'المجموع')}</span><span className="tabular-nums">{money(preview.total)} SAR</span></div>
+                      <div className="flex justify-between text-ink/70"><span>{t('VAT', 'الضريبة')} {vatPct}%</span><span className="tabular-nums">{money(vatAmt)} SAR</span></div>
+                      <div className="flex justify-between border-t border-ink/10 pt-1 font-bold"><span>{t('Total', 'الإجمالي')}</span><span className="tabular-nums">{money(grand)} SAR</span></div>
+                    </>);
+                  })()}
+              </div>
+            )}
             <p className="text-xs text-ink/50">{t('15% is the standard Saudi VAT rate. Confirm the correct treatment of prepaid credit with your accountant.', '15% هي النسبة القياسية في السعودية. تأكد من المعالجة الضريبية الصحيحة مع محاسبك.')}</p>
             <Field label={t('Note (optional)', 'ملاحظة (اختياري)')}><input className="input" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>
             <div className="flex justify-end gap-2"><button type="button" className="btn-ghost" onClick={() => setForm(null)}>{t('Cancel', 'إلغاء')}</button><BusyButton busy={busy}>{t('Create invoice', 'إنشاء الفاتورة')}</BusyButton></div>

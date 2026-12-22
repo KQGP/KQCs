@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { waitUntil } from '@vercel/functions';
 import type { Prisma } from '@prisma/client';
 import { prisma } from './db';
 import { verifyStaffSession, verifyCashierSession } from './tokens';
@@ -85,9 +86,11 @@ export async function cashierGuard(): Promise<{ r: CashierMerchant; res?: undefi
 }
 
 export async function audit(actor: { name: string; role: string }, action: string, target?: string, details?: Prisma.InputJsonValue) {
-  try {
-    await prisma.auditLog.create({ data: { actor: actor.name, actorRole: actor.role, action, target: target ?? null, details: details ?? undefined } });
-  } catch (e) { console.error('audit failed', e); }
+  const job = prisma.auditLog
+    .create({ data: { actor: actor.name, actorRole: actor.role, action, target: target ?? null, details: details ?? undefined } })
+    .then(() => undefined)
+    .catch((e) => console.error('audit failed', e));
+  waitUntil(job);
 }
 
 export const clientIp = (req: Request) => (req.headers.get('x-forwarded-for') ?? 'local').split(',')[0].trim();

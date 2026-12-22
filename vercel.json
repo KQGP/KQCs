@@ -1,1 +1,4 @@
-{ "crons": [{ "path": "/api/cron/expire-passes", "schedule": "0 21 * * *" }] }
+{
+  "regions": ["syd1"],
+  "crons": [{ "path": "/api/cron/expire-passes", "schedule": "0 21 * * *" }]
+}

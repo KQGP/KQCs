@@ -4,6 +4,7 @@ import { jwtVerify } from 'jose';
 type Role = 'ADMIN' | 'ACCOUNTANT' | 'STAFF';
 const ALL: Role[] = ['ADMIN', 'ACCOUNTANT', 'STAFF'];
 const HOME: Record<Role, string> = { ADMIN: '/hotel', ACCOUNTANT: '/erp', STAFF: '/hotel' };
+const encoder = new TextEncoder();
 
 function rolesFor(path: string, method: string): Role[] {
   if (path.startsWith('/admin') || path.startsWith('/api/admin')) return ['ADMIN'];
@@ -22,7 +23,7 @@ export async function middleware(req: NextRequest) {
   const token = req.cookies.get('staff')?.value;
   if (token && process.env.JWT_SECRET) {
     try {
-      const { payload } = await jwtVerify(token, new TextEncoder().encode(process.env.JWT_SECRET), { algorithms: ['HS256'] });
+      const { payload } = await jwtVerify(token, encoder.encode(process.env.JWT_SECRET), { algorithms: ['HS256'] });
       if (typeof payload.uid === 'string' && ALL.includes(payload.role as Role)) role = payload.role as Role;
     } catch { /* expired or invalid */ }
   }

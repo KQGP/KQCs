@@ -128,7 +128,17 @@ export async function createPass(p: { companyId: string; guestName: string; room
     if (!locked[0].active) throw new Error('This company is disabled');
     const limit = D(locked[0].credit_limit);
     if (limit.gt(0)) {
-      const agg = await tx.guestWallet.aggregate({ where: { companyId: p.companyId, status: 'ACTIVE' }, _sum: { currentBalance: true } });
+      const agg = await tx.guestWallet.aggregate({
+        where: {
+          companyId: p.companyId,
+          expiresAt: { gt: new Date() },
+          OR: [
+            { status: 'ACTIVE' },
+            { status: 'SUSPENDED', OR: [{ stopReason: null }, { stopReason: { not: 'CANCELLED' } }] }
+          ]
+        },
+        _sum: { currentBalance: true }
+      });
       const outstanding = D(agg._sum.currentBalance ?? 0);
       if (outstanding.plus(amt).gt(limit)) throw new Error(`Company credit limit exceeded (unspent ${fmt(outstanding)} of ${fmt(limit)} SAR)`);
     }

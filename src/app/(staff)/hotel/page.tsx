@@ -1,7 +1,7 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { CalendarPlus, PauseCircle, PlayCircle, Plus, RefreshCw, Search, XCircle } from 'lucide-react';
+import { CalendarPlus, ChevronLeft, ChevronRight, PauseCircle, PlayCircle, Plus, RefreshCw, Search, XCircle } from 'lucide-react';
 import SendPanel from '@/components/SendPanel';
 import { useDevice } from '@/lib/device';
 import { useMe } from '@/components/AppShell';
@@ -27,26 +27,42 @@ export default function Hotel() {
   const loc = lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB';
   const dt = (d: string) => new Date(d).toLocaleString(loc, { dateStyle: 'medium', timeStyle: 'short' });
   const [companies, setCompanies] = useState<Co[] | null>(() => getCached<Co[]>('/api/companies?active=1&lite=1'));
-  const [view, setView] = useState<'active' | 'all'>('active');
-  const listUrl = `/api/passes/list?status=${view}`;
-  const [list, setList] = useState<{ wallets: W[]; totals: { company: string; passes: number; balance: string }[] } | null>(() => getCached(listUrl));
+  const [view, setView] = useState<'active' | 'paused' | 'expired' | 'cancelled' | 'all'>('active');
   const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const listUrl = `/api/passes/list?status=${view}&q=${encodeURIComponent(q)}&page=${page}`;
+  type ListData = { wallets: W[]; count: number; page: number; pages: number; totals: { company: string; passes: number; balance: string }[] };
+  const [list, setList] = useState<ListData | null>(() => getCached<ListData>(listUrl));
   const [f, setF] = useState({ companyId: '', guestName: '', roomOrRef: '', phone: '', email: '', ...DEFAULTS });
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState<{ room: string; id: string; token: string; url: string; qr: string; guest: string; balance: string; expiresAt: string; phone: string | null; email: string | null } | null>(null);
   const [sel, setSel] = useState<Detail | null>(null);
   const [opening, setOpening] = useState(false);
   const [selQr, setSelQr] = useState('');
+  const abortRef = useRef<AbortController | null>(null);
+  const firstRef = useRef(true);
 
-  const load = useCallback(async () => { const r = await api(listUrl); if (r.ok) setList(r.data); }, [listUrl]);
+  const load = useCallback(async () => {
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    try {
+      const r = await api<ListData>(listUrl, { signal: ac.signal });
+      if (!ac.signal.aborted && r.ok) setList(r.data);
+    } catch { /* aborted */ }
+  }, [listUrl]);
+
   useEffect(() => { api('/api/companies?active=1&lite=1').then((r) => r.ok && setCompanies(r.data)); }, []);
   useEffect(() => {
-    const cached = getCached<{ wallets: W[]; totals: { company: string; passes: number; balance: string }[] }>(listUrl);
+    const cached = getCached<ListData>(listUrl);
     if (cached) setList(cached);
-    load();
-    const i = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 20000);
-    return () => clearInterval(i);
-  }, [listUrl, load]);
+    const delay = !firstRef.current && q ? 250 : 0;
+    firstRef.current = false;
+    const h = delay > 0 ? setTimeout(() => { void load(); }, delay) : null;
+    if (delay === 0) void load();
+    const i = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 20000);
+    return () => { if (h) clearTimeout(h); clearInterval(i); abortRef.current?.abort(); };
+  }, [listUrl, q, load]);
   useRefetchOnFocus(load);
 
   // Sync the card display & NFC tag with the exact barcode shown on screen, and clear when closed or leaving the page.
@@ -77,7 +93,7 @@ export default function Hotel() {
   const info = (s: string, reason: string | null): ['ok' | 'muted' | 'bad' | 'warn', string] =>
     s === 'ACTIVE' ? ['ok', t('Active', 'نشطة')] : s === 'EXPIRED' ? ['muted', t('Expired', 'منتهية')] : reason === 'CANCELLED' ? ['bad', t('Cancelled', 'ملغاة')] : reason === 'COMPANY' ? ['warn', t('Stopped (company)', 'موقوفة (الشركة)')] : ['warn', t('Stopped', 'موقوفة')];
   const typeLabel = (x: string) => ({ ISSUANCE: t('Credit added', 'إضافة رصيد'), REDEMPTION: t('Purchase', 'عملية شراء'), EXPIRY_VOID: t('Voided', 'إبطال') } as Record<string, string>)[x] ?? x;
-  const shown = list ? list.wallets.filter((w) => `${w.guestName} ${w.roomOrRef} ${w.company} ${w.phone ?? ''} ${w.email ?? ''}`.toLowerCase().includes(q.trim().toLowerCase())) : null;
+  const shown = list ? list.wallets : null;
 
   async function issue(e: React.FormEvent) {
     e.preventDefault();
@@ -181,11 +197,25 @@ export default function Hotel() {
       <section className="card !p-0">
         <div className="flex flex-wrap items-center gap-2 border-b border-ink/10 p-4">
           <h2 className="me-auto text-lg font-bold">{t('Pass records', 'سجل البطاقات')}</h2>
-          <div className="relative w-full sm:w-72"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !ps-9" placeholder={t('Search guest, room or company', 'ابحث بالضيف أو الغرفة أو الشركة')} value={q} onChange={(e) => setQ(e.target.value)} /></div>
-          <div className="flex gap-2">{(['active', 'all'] as const).map((v) => <button key={v} className={`btn-sm ${view === v ? 'btn' : 'btn-ghost'}`} onClick={() => { if (v !== view) { setList(null); setView(v); } }}>{v === 'active' ? t('Active', 'النشطة') : t('All records', 'كل السجلات')}</button>)}</div>
+          <div className="relative w-full sm:w-72"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !ps-9" placeholder={t('Search guest, room or company', 'ابحث بالضيف أو الغرفة أو الشركة')} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
+          <div className="flex flex-wrap gap-1.5">{([
+            ['active', t('Active', 'النشطة')],
+            ['paused', t('Paused', 'موقوفة')],
+            ['expired', t('Expired', 'منتهية')],
+            ['cancelled', t('Cancelled', 'ملغاة')],
+            ['all', t('All', 'الكل')]
+          ] as const).map(([v, label]) => <button key={v} className={`btn-sm ${view === v ? 'btn' : 'btn-ghost'}`} onClick={() => { if (v !== view) { setView(v); setPage(1); } }}>{label}</button>)}</div>
         </div>
         <DataTable rows={shown} cols={cols} rowKey={(w) => w.id} onRowClick={(w) => openRecord(w.id)} empty={t('No records found.', 'لا توجد سجلات.')} />
-        <p className="border-t border-ink/10 p-3 text-xs text-ink/50">{opening ? t('Opening…', 'جارٍ الفتح…') : t('Select a record to see its QR code, history and actions.', 'اختر سجلاً لعرض الرمز والسجل والإجراءات.')}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink/10 p-3 text-xs text-ink/50">
+          <span>{opening ? t('Opening…', 'جارٍ الفتح…') : t('Select a record to see its QR code, history and actions.', 'اختر سجلاً لعرض الرمز والسجل والإجراءات.')}</span>
+          <div className="flex items-center gap-2 text-sm text-ink/70">
+            <span>{list ? `${list.count} ${t('records', 'سجل')}` : '…'}</span>
+            <button className="btn-ghost btn-sm" disabled={!list || page <= 1} onClick={() => setPage((p) => p - 1)} aria-label="Previous"><ChevronLeft size={14} className="rtl:rotate-180" /></button>
+            <span className="tabular-nums">{list ? `${list.page} / ${list.pages}` : '– / –'}</span>
+            <button className="btn-ghost btn-sm" disabled={!list || page >= list.pages} onClick={() => setPage((p) => p + 1)} aria-label="Next"><ChevronRight size={14} className="rtl:rotate-180" /></button>
+          </div>
+        </div>
       </section>
 
       {issued && (

@@ -14,17 +14,22 @@ function countdown(to: string, t: (a: string, b: string) => string) {
   return `${d ? d + t('d ', 'ي ') : ''}${h}${t('h ', 'س ')}${m}${t('m', 'د')}`;
 }
 
-export default function PassCard({ token, org, guest, company, room, walletEnabled, initial }: { token: string; org: string; guest: string; company: string; room: string; walletEnabled: boolean; initial: S }) {
+export default function PassCard({ token, qrValue, org, guest, company, room, walletEnabled, initial }: { token: string; qrValue: string; org: string; guest: string; company: string; room: string; walletEnabled: boolean; initial: S }) {
   const { t, lang } = useLang();
   const [s, setS] = useState<S>(initial);
   const [qr, setQr] = useState('');
   const [, tick] = useState(0);
-  useEffect(() => { QRCode.toDataURL(token, { width: 720, margin: 2, errorCorrectionLevel: 'M' }).then(setQr); }, [token]);
+  useEffect(() => { QRCode.toDataURL(qrValue, { width: 720, margin: 2, errorCorrectionLevel: 'M' }).then(setQr); }, [qrValue]);
   useEffect(() => {
-    const poll = async () => { const r = await fetch(`/api/passes/${token}/state`, { cache: 'no-store' }); if (r.ok) setS(await r.json()); };
-    poll();
+    const poll = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const r = await fetch(`/api/passes/${token}/state`, { cache: 'no-store' });
+      if (r.ok) setS(await r.json());
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') void poll(); };
+    document.addEventListener('visibilitychange', onVisible);
     const a = setInterval(poll, 20000), b = setInterval(() => tick((n) => n + 1), 30000);
-    return () => { clearInterval(a); clearInterval(b); };
+    return () => { document.removeEventListener('visibilitychange', onVisible); clearInterval(a); clearInterval(b); };
   }, [token]);
   const dead = s.status !== 'ACTIVE';
 

@@ -32,7 +32,8 @@ export async function POST(req: Request) {
     const to = cleanEmail(b.to);
     if (!isEmail(to)) throw new Error('That email address does not look valid');
     const base = appUrl();
-    const qr = await QRCode.toBuffer(w.passToken, { width: 600, margin: 2, errorCorrectionLevel: 'M', type: 'png' });
+    const cardUrl = base ? `${base}/pass/${w.passToken}` : '';
+    const qr = await QRCode.toBuffer(cardUrl || w.passToken, { width: 600, margin: 2, errorCorrectionLevel: 'M', type: 'png' });
     const msg = buildPassEmail({
       to, org: orgName(), guest: w.guestName, company: w.company.name, balance: fmt(w.currentBalance), expiresAt: w.expiresAt,
       cardUrl: `${base}/pass/${w.passToken}`, walletUrl: googleConfigured() ? `${base}/api/passes/${w.passToken}/google` : undefined, qr

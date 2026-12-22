@@ -26,5 +26,5 @@ export async function GET(_: Request, { params }: { params: { token: string } })
   return NextResponse.json({
     balance: fmt(w.currentBalance), status: expired ? 'EXPIRED' : w.status, stopReason: w.stopReason, expiresAt: w.expiresAt,
     history: w.transactions.map((x) => ({ id: x.id, at: x.createdAt, amount: fmt(x.amount), restaurant: x.restaurant?.name ?? '', cancelled: !!x.reversedBy }))
-  });
+  }, { headers: { 'Cache-Control': 'no-store' } });
 }

@@ -4,8 +4,10 @@ import { prisma } from '@/lib/db';
 import { fmt } from '@/lib/money';
 import { guard } from '@/lib/auth';
 export const dynamic = 'force-dynamic';
+const PAGE = 50;
 
 type ListRow = {
+  count: number;
   wallets: {
     id: string;
     guestName: string;
@@ -24,15 +26,35 @@ type ListRow = {
 
 export async function GET(req: Request) {
   const g = await guard(['ADMIN', 'STAFF']); if (g.res) return g.res;
-  const all = new URL(req.url).searchParams.get('status') === 'all';
-  const filter = all
-    ? Prisma.sql`TRUE`
-    : Prisma.sql`w.status = 'ACTIVE' AND w.expires_at > NOW()`;
+  const sp = new URL(req.url).searchParams;
+  const statusParam = (sp.get('status') ?? 'active').toLowerCase();
+  const q = (sp.get('q') ?? '').trim();
+  const page = Math.max(1, Number(sp.get('page')) || 1);
+  const offset = (page - 1) * PAGE;
+
+  const conds: Prisma.Sql[] = [];
+  if (statusParam === 'active') conds.push(Prisma.sql`w.status = 'ACTIVE' AND w.expires_at > NOW()`);
+  else if (statusParam === 'paused') conds.push(Prisma.sql`w.status = 'SUSPENDED' AND COALESCE(w.stop_reason, '') <> 'CANCELLED' AND w.expires_at > NOW()`);
+  else if (statusParam === 'expired') conds.push(Prisma.sql`(w.status = 'EXPIRED' OR (w.expires_at <= NOW() AND COALESCE(w.stop_reason, '') <> 'CANCELLED'))`);
+  else if (statusParam === 'cancelled') conds.push(Prisma.sql`w.status = 'SUSPENDED' AND w.stop_reason = 'CANCELLED'`);
+  else conds.push(Prisma.sql`TRUE`);
+
+  if (q) {
+    const like = `%${q}%`;
+    conds.push(Prisma.sql`(w.guest_name ILIKE ${like} OR w.room_or_ref ILIKE ${like} OR c.name ILIKE ${like} OR COALESCE(w.phone, '') ILIKE ${like} OR COALESCE(w.email, '') ILIKE ${like})`);
+  }
+  const whereSql = Prisma.join(conds, ' AND ');
 
   const [row] = await prisma.$queryRaw<ListRow[]>(Prisma.sql`
     SELECT
       (
-        SELECT COALESCE(json_agg(x ORDER BY x.created_at DESC), '[]'::json)
+        SELECT COUNT(*)::int
+        FROM guest_wallets w
+        JOIN companies c ON c.id = w.company_id
+        WHERE ${whereSql}
+      ) AS count,
+      (
+        SELECT COALESCE(json_agg(x ORDER BY x.created_at DESC, x.id DESC), '[]'::json)
         FROM (
           SELECT
             w.id::text AS id,
@@ -49,9 +71,9 @@ export async function GET(req: Request) {
             w.created_at
           FROM guest_wallets w
           JOIN companies c ON c.id = w.company_id
-          WHERE ${filter}
-          ORDER BY w.created_at DESC
-          LIMIT 500
+          WHERE ${whereSql}
+          ORDER BY w.created_at DESC, w.id DESC
+          LIMIT ${PAGE} OFFSET ${offset}
         ) x
       ) AS wallets,
       (
@@ -71,6 +93,7 @@ export async function GET(req: Request) {
       ) AS totals
   `);
 
+  const count = Number(row?.count ?? 0);
   const wallets = Array.isArray(row?.wallets) ? row.wallets : [];
   const totals = Array.isArray(row?.totals) ? row.totals : [];
   return NextResponse.json({
@@ -79,6 +102,9 @@ export async function GET(req: Request) {
       balance: fmt(w.balance), initial: fmt(w.initial), status: w.status,
       stopReason: w.stopReason, phone: w.phone, email: w.email, expiresAt: w.expiresAt
     })),
+    count,
+    page,
+    pages: Math.max(1, Math.ceil(count / PAGE)),
     totals: totals.map((t) => ({ company: t.company, passes: Number(t.passes ?? 0), balance: fmt(t.balance ?? 0) }))
   });
 }
