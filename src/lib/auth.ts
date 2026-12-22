@@ -15,8 +15,8 @@ const g = globalThis as unknown as {
   __kqcsStaffCache?: Map<string, CacheEntry<Session>>;
   __kqcsCashierCache?: Map<string, CacheEntry<CashierMerchant>>;
 };
-const staffCache = (g.__kqcsStaffCache ??= new Map());
-const cashierCache = (g.__kqcsCashierCache ??= new Map());
+const staffCache: Map<string, CacheEntry<Session>> = (g.__kqcsStaffCache ??= new Map<string, CacheEntry<Session>>());
+const cashierCache: Map<string, CacheEntry<CashierMerchant>> = (g.__kqcsCashierCache ??= new Map<string, CacheEntry<CashierMerchant>>());
 
 /** Call after disabling/updating a staff account or changing its password so changes take effect immediately. */
 export function invalidateStaffCache(uid?: string) {
@@ -47,7 +47,7 @@ export async function getSession(): Promise<Session | null> {
   const s = await verifyStaffSession(cookies().get('staff')?.value);
   if (!s) return null;
   if (s.uid === 'owner') return { uid: 'owner', name: 'Owner', role: 'ADMIN' };
-  const c = getCached(staffCache, s.uid);
+  const c = getCached<Session>(staffCache, s.uid);
   if (c.hit) return c.value;
   const u = await prisma.staffUser.findUnique({
     where: { id: s.uid },
@@ -69,7 +69,7 @@ export async function cashierGuard(): Promise<{ r: CashierMerchant; res?: undefi
   const c = await verifyCashierSession(cookies().get('cashier')?.value);
   const bad = (m: string) => ({ res: NextResponse.json({ error: m }, { status: 401 }) });
   if (!c) return bad('Not signed in');
-  const cached = getCached(cashierCache, c.rid);
+  const cached = getCached<CashierMerchant>(cashierCache, c.rid);
   let r: CashierMerchant | null;
   if (cached.hit) {
     r = cached.value;
