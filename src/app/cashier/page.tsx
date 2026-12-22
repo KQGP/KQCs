@@ -26,6 +26,7 @@ export default function Cashier() {
   const [res, setRes] = useState<Res | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [facing, setFacing] = useState<'environment' | 'user'>('environment');
+  const [camReady, setCamReady] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
   const [hasMultiCam, setHasMultiCam] = useState(false);
@@ -36,7 +37,12 @@ export default function Cashier() {
   const audio = useRef<AudioContext | null>(null);
   const idemKey = useRef('');
   const lastToken = useRef('');
+  const readerRef = useRef<HTMLDivElement | null>(null);
   const scannerRef = useRef<import('html5-qrcode').Html5Qrcode | null>(null);
+  const camOpRef = useRef<Promise<void>>(Promise.resolve());
+  const torchActiveRef = useRef(false);
+  const doRedeemRef = useRef<(token: string) => Promise<void>>(async () => {});
+  const tRef = useRef(t);
 
   useEffect(() => { api<{ name: string }>('/api/cashier/me').then((r) => { if (r.ok) setShop(r.data.name); setChecked(true); }); }, []);
 
@@ -64,51 +70,163 @@ export default function Cashier() {
     }
   }, [amount]);
 
+  doRedeemRef.current = doRedeem;
+  tRef.current = t;
+
+  const getReaderVideo = useCallback((): HTMLVideoElement | null => readerRef.current?.querySelector('video') ?? null, []);
+  const getReaderVideoTrack = useCallback((): MediaStreamTrack | null => {
+    const stream = getReaderVideo()?.srcObject;
+    if (!stream || !('getVideoTracks' in stream)) return null;
+    return stream.getVideoTracks()[0] ?? null;
+  }, [getReaderVideo]);
+
   useEffect(() => {
     if (phase !== 'scan') return;
-    let stopped = false; let scanner: import('html5-qrcode').Html5Qrcode | null = null;
-    setTorchOn(false); setTorchSupported(false);
-    (async () => {
-      const { Html5Qrcode } = await import('html5-qrcode');
+    let stopped = false;
+    let scanner: import('html5-qrcode').Html5Qrcode | null = null;
+    let activeTrack: MediaStreamTrack | null = null;
+    let stopPromise: Promise<void> | null = null;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    torchActiveRef.current = false;
+    setTorchOn(false);
+    setTorchSupported(false);
+    setCamReady(false);
+
+    const stopAndClear = (s: import('html5-qrcode').Html5Qrcode | null): Promise<void> => {
+      if (!s) return Promise.resolve();
+      if (stopPromise) return stopPromise;
+      stopPromise = (async () => {
+        try {
+          const track = activeTrack ?? getReaderVideoTrack();
+          if (torchActiveRef.current && track && track.readyState === 'live') {
+            torchActiveRef.current = false;
+            await track.applyConstraints({ advanced: [{ torch: false } as unknown as MediaTrackConstraintSet] }).catch(() => {});
+          }
+        } catch { /* ignore */ }
+        try {
+          if (s.isScanning) await s.stop();
+        } catch { /* ignore */ }
+        try {
+          s.clear();
+        } catch { /* ignore */ }
+      })();
+      return stopPromise;
+    };
+
+    const run = async () => {
+      await camOpRef.current.catch(() => {});
       if (stopped) return;
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setErr(tRef.current('Camera unavailable. Open over HTTPS and allow camera access.', 'الكاميرا غير متاحة. افتح الصفحة عبر HTTPS واسمح بالوصول.'));
+        setPhase('keypad');
+        return;
+      }
+      const { Html5Qrcode } = await import('html5-qrcode');
+      if (stopped || !readerRef.current) return;
       scanner = new Html5Qrcode('reader');
       scannerRef.current = scanner;
+      const cfg = {
+        fps: 12,
+        qrbox: (w: number, h: number) => {
+          const s = Math.floor(Math.min(w, h) * 0.8);
+          return { width: Math.max(50, s), height: Math.max(50, s) };
+        }
+      };
+      const onSuccess = async (text: string) => {
+        if (stopped) return;
+        stopped = true;
+        scannerRef.current = null;
+        const p = stopAndClear(scanner);
+        camOpRef.current = p;
+        await p;
+        doRedeemRef.current(text);
+      };
       try {
-        await scanner.start(
-          { facingMode: facing },
-          { fps: 12, qrbox: (w, h) => { const s = Math.min(w, h) * 0.8; return { width: s, height: s }; } },
-          async (text) => { if (stopped) return; stopped = true; await scanner?.stop().catch(() => {}); doRedeem(text); },
-          () => {}
-        );
-        if (stopped) { await scanner.stop().catch(() => {}); return; }
         try {
-          const caps = scanner.getRunningTrackCapabilities?.() as unknown as { torch?: boolean } | undefined;
-          setTorchSupported(Boolean(caps?.torch));
-        } catch { setTorchSupported(false); }
+          await scanner.start({ facingMode: facing }, cfg, onSuccess, () => {});
+        } catch (startErr) {
+          const name = (startErr as { name?: string })?.name;
+          if (stopped || name === 'NotAllowedError' || name === 'PermissionDeniedError' || facing === 'user') throw startErr;
+          await scanner.start({ facingMode: 'user' }, cfg, onSuccess, () => {});
+        }
+        if (stopped) {
+          await stopAndClear(scanner);
+          return;
+        }
+        const video = getReaderVideo();
+        if (video) {
+          video.setAttribute('playsinline', 'true');
+          video.setAttribute('webkit-playsinline', 'true');
+          video.muted = true;
+          if (video.paused) video.play().catch(() => {});
+        }
+        activeTrack = getReaderVideoTrack();
+        setCamReady(true);
+
+        const checkTorch = () => {
+          if (stopped) return false;
+          try {
+            const track = activeTrack ?? getReaderVideoTrack();
+            if (track) activeTrack = track;
+            const caps = (track?.getCapabilities?.() ?? scanner?.getRunningTrackCapabilities?.()) as unknown as { torch?: boolean } | undefined;
+            if (caps?.torch) {
+              setTorchSupported(true);
+              return true;
+            }
+          } catch { /* ignore */ }
+          return false;
+        };
+        if (!checkTorch()) {
+          timers.push(setTimeout(checkTorch, 350));
+          timers.push(setTimeout(checkTorch, 900));
+        }
+
+        // Use enumerateDevices directly so we don't call getUserMedia again and kill the active rear camera.
         try {
-          const devs = await Html5Qrcode.getCameras();
-          if (!stopped) setHasMultiCam(devs.length > 1);
+          const devs = await navigator.mediaDevices.enumerateDevices();
+          if (!stopped) setHasMultiCam(devs.filter((d) => d.kind === 'videoinput').length > 1);
         } catch { /* ignore */ }
       } catch {
-        setErr(t('Camera unavailable. Allow camera access and retry.', 'الكاميرا غير متاحة. اسمح بالوصول وأعد المحاولة.'));
+        if (stopped) return;
+        await stopAndClear(scanner);
+        setErr(tRef.current('Camera unavailable. Allow camera access and retry.', 'الكاميرا غير متاحة. اسمح بالوصول وأعد المحاولة.'));
         setPhase('keypad');
       }
-    })();
+    };
+
+    const current = run();
+    camOpRef.current = current;
+
     return () => {
       stopped = true;
+      timers.forEach(clearTimeout);
       scannerRef.current = null;
-      scanner?.isScanning && scanner.stop().catch(() => {});
+      const s = scanner;
+      camOpRef.current = current.finally(() => stopAndClear(s));
     };
-  }, [phase, facing, doRedeem, t]);
+  }, [phase, facing, getReaderVideo, getReaderVideoTrack]);
 
   async function toggleTorch() {
     const s = scannerRef.current;
-    if (!s) return;
+    const track = getReaderVideoTrack();
+    if (!s && !track) return;
     const next = !torchOn;
     try {
-      await s.applyVideoConstraints?.({ advanced: [{ torch: next } as unknown as MediaTrackConstraintSet] });
+      if (track?.applyConstraints) {
+        await track.applyConstraints({ advanced: [{ torch: next } as unknown as MediaTrackConstraintSet] });
+      } else if (s?.applyVideoConstraints) {
+        await s.applyVideoConstraints({ advanced: [{ torch: next } as unknown as MediaTrackConstraintSet] });
+      } else {
+        setTorchSupported(false);
+        return;
+      }
+      torchActiveRef.current = next;
       setTorchOn(next);
-    } catch { setTorchSupported(false); }
+    } catch (e) {
+      const name = (e as { name?: string })?.name;
+      if (name === 'NotSupportedError' || name === 'OverconstrainedError') setTorchSupported(false);
+      toast(t('Flashlight unavailable on this camera', 'الفلاش غير متاح على هذه الكاميرا'), 'bad');
+    }
   }
 
   const histQs = `from=${hf.from}&to=${hf.to}&status=${hf.status}&q=${encodeURIComponent(hf.q)}`;
@@ -211,7 +329,17 @@ export default function Cashier() {
 
       {tab === 'pay' && phase === 'scan' && (<>
         <div className="text-center text-4xl font-extrabold tabular-nums" dir="ltr">{amount} SAR</div>
-        <div id="reader" className="overflow-hidden rounded-2xl bg-black" />
+        <div className="relative min-h-[280px] w-full overflow-hidden rounded-2xl bg-black">
+          <div id="reader" ref={readerRef} className="w-full" />
+          {!camReady && (
+            <div className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-white/80">
+              <div className="flex flex-col items-center gap-2">
+                <RefreshCw size={22} className="animate-spin" />
+                <span>{t('Starting camera…', 'جارٍ تشغيل الكاميرا…')}</span>
+              </div>
+            </div>
+          )}
+        </div>
         {(torchSupported || hasMultiCam) && (
           <div className="grid grid-cols-2 gap-2">
             {torchSupported && <button type="button" className={`btn-ghost ${!hasMultiCam ? 'col-span-2' : ''}`} onClick={toggleTorch}>{torchOn ? <FlashlightOff size={16} /> : <Flashlight size={16} />}{torchOn ? t('Flash off', 'إطفاء الفلاش') : t('Flash on', 'تشغيل الفلاش')}</button>}

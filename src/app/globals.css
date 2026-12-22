@@ -22,6 +22,7 @@
   .tbl td { @apply border-b border-ink/5 px-4 py-3 align-middle; }
   .tbl tr:last-child td { @apply border-b-0; }
 }
+#reader video { width: 100% !important; height: auto !important; display: block; object-fit: cover; }
 @media print { .no-print { display: none !important; } body { background: #fff; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
