@@ -1,17 +1,36 @@
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { cashierGuard } from '@/lib/auth';
 import { fmt } from '@/lib/money';
 export const dynamic = 'force-dynamic';
 
+type PayRow = {
+  paid_total: number | string;
+  rows: { id: string; number: number; at: string; amount: number | string; note: string | null }[];
+};
+
 export async function GET() {
   const g = await cashierGuard(); if (g.res) return g.res;
-  const [rows, agg] = await Promise.all([
-    prisma.settlement.findMany({ where: { restaurantId: g.r.id }, orderBy: { number: 'desc' }, take: 200 }),
-    prisma.settlement.aggregate({ where: { restaurantId: g.r.id }, _sum: { amount: true } })
-  ]);
+  const [res] = await prisma.$queryRaw<PayRow[]>(Prisma.sql`
+    SELECT
+      (SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE restaurant_id = ${g.r.id}::uuid) AS paid_total,
+      (
+        SELECT COALESCE(json_agg(x ORDER BY x.number DESC), '[]'::json)
+        FROM (
+          SELECT id::text AS id, number, created_at AS at, amount, note
+          FROM settlements
+          WHERE restaurant_id = ${g.r.id}::uuid
+          ORDER BY number DESC
+          LIMIT 200
+        ) x
+      ) AS rows
+  `);
+  const rows = Array.isArray(res?.rows) ? res.rows : [];
   return NextResponse.json({
-    restaurant: g.r.name, owed: fmt(g.r.payableBalance), paidTotal: fmt(agg._sum.amount ?? 0),
-    rows: rows.map((s) => ({ id: s.id, number: s.number, at: s.createdAt, amount: fmt(s.amount), note: s.note }))
+    restaurant: g.r.name,
+    owed: fmt(g.r.payableBalance),
+    paidTotal: fmt(res?.paid_total ?? 0),
+    rows: rows.map((s) => ({ ...s, amount: fmt(s.amount) }))
   });
 }

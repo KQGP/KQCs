@@ -12,7 +12,11 @@ export async function GET(req: Request) {
   const status = u.get('status'), companyId = u.get('companyId');
   const rows = await prisma.invoice.findMany({
     where: { ...(status === 'ISSUED' || status === 'PAID' || status === 'VOID' ? { status } : {}), ...(companyId ? { companyId } : {}) },
-    include: { company: true }, orderBy: { number: 'desc' }, take: 300
+    select: {
+      id: true, number: true, periodFrom: true, periodTo: true, subtotal: true, vatPercent: true, vatAmount: true, total: true, status: true, createdAt: true, paidAt: true,
+      company: { select: { name: true } }
+    },
+    orderBy: { number: 'desc' }, take: 300
   });
   return NextResponse.json(rows.map((i) => ({
     id: i.id, number: i.number, company: i.company.name, from: i.periodFrom.toISOString().slice(0, 10), to: i.periodTo.toISOString().slice(0, 10),

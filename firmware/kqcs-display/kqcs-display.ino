@@ -196,8 +196,14 @@ static void handleLine(const std::string& text) {
     tft->drawBitmap(0, 0, bmp.data(), w, h, TFT_BLACK);   // 1 = black pixel, leftmost pixel = highest bit
     tft->endWrite();
     char extra[48];
-    if (kqcs::jsonGetString(text, "url", url) && !url.empty()) snprintf(extra, sizeof(extra), "\"nfc\":\"%s\"", nfcText(nfc.writeUrl(url)));
-    else snprintf(extra, sizeof(extra), "\"nfc\":\"skipped\"");
+    if (kqcs::jsonGetString(text, "url", url) && !url.empty()) {
+      const St25dv::Result nr = nfc.writeUrl(url);
+      if (nr == St25dv::TOO_LONG || nr == St25dv::ERROR) nfc.clear();   // never keep a previous card on the tag
+      snprintf(extra, sizeof(extra), "\"nfc\":\"%s\"", nfcText(nr));
+    } else {
+      if (nfc.isPresent()) nfc.clear();                                 // keep tag in sync: no URL = empty tag
+      snprintf(extra, sizeof(extra), "\"nfc\":\"cleared\"");
+    }
     reply("show", seq, true, extra);
     return;
   }
@@ -219,7 +225,7 @@ static void handleLine(const std::string& text) {
     return;
   }
 
-  if (cmd == "test") { drawTest(); reply("test", seq, true); return; }
+  if (cmd == "test") { drawTest(); if (nfc.isPresent()) nfc.clear(); reply("test", seq, true); return; }
 
   if (cmd == "getconfig") { char c[120]; cfgJson(c, sizeof(c)); reply("getconfig", seq, true, c); return; }
 
@@ -251,6 +257,7 @@ void setup() {
   tft->setBrightness(255);
   tft->setTextWrap(false);
   nfc.begin(NFC_SDA, NFC_SCL);                         // fine if no tag is connected
+  if (nfc.isPresent()) nfc.clear();                    // start empty to match the idle screen
   line.reserve(16384);
   drawIdle();
   Serial.printf("{\"event\":\"ready\",\"device\":\"%s\",\"fw\":\"%s\"}\n", DEVICE_ID, FW_VERSION);

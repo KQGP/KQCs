@@ -15,7 +15,7 @@ type Reply = Record<string, any>;
 type Ctx = {
   status: DeviceStatus; info: DeviceInfo | null; error: string | null; autoShow: boolean; setAutoShow: (v: boolean) => void;
   connect: (all?: boolean) => Promise<void>; disconnect: () => Promise<void>;
-  show: (card: FrameData) => Promise<Reply>; clear: () => Promise<void>;
+  show: (card: FrameData, opts?: { writeNfc?: boolean }) => Promise<Reply>; clear: () => Promise<void>;
   test: () => Promise<void>; getConfig: () => Promise<DisplayConfig>; configure: (c: DisplayConfig) => Promise<void>;
 };
 const none = async () => { throw new Error('Display is not connected'); };
@@ -35,6 +35,9 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
   const seq = useRef(0);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const busy = useRef(false);
+  const queueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const displayGen = useRef(0);
+  const showingRef = useRef(false);
 
   useEffect(() => { const v = localStorage.getItem('kqcs.autoShow'); if (v !== null) setAutoShowState(v === '1'); }, []);
   const setAutoShow = (v: boolean) => { setAutoShowState(v); localStorage.setItem('kqcs.autoShow', v ? '1' : '0'); };
@@ -51,16 +54,30 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const closePort = useCallback(async () => {
+  /** Serialize show/clear/test commands so rapid open/close never leaves a stale QR or NFC tag active. */
+  const enqueue = useCallback(<T,>(fn: () => Promise<T>): Promise<T> => {
+    const next = queueRef.current.then(fn, fn);
+    queueRef.current = next.catch(() => {});
+    return next;
+  }, []);
+
+  const closePort = useCallback(async (clearFirst = false) => {
+    if (clearFirst && writerRef.current) {
+      displayGen.current++;
+      showingRef.current = false;
+      if (idleTimer.current) clearTimeout(idleTimer.current);
+      await send({ cmd: 'clear' }, 1500).catch(() => {});
+    }
     const port = portRef.current; portRef.current = null;
     if (idleTimer.current) clearTimeout(idleTimer.current);
+    showingRef.current = false;
     failAll('Display disconnected');
     try { await readerRef.current?.cancel(); } catch { /* already closed */ }
     try { writerRef.current?.releaseLock(); } catch { /* ignore */ }
     readerRef.current = null; writerRef.current = null;
     try { await port?.close(); } catch { /* ignore */ }
     infoRef.current = null; setInfo(null); setStatus('disconnected');
-  }, []);
+  }, [send]);
 
   const readLoop = useCallback(async (port: SerialPort) => {
     const dec = new TextDecoder(); let buf = '';
@@ -86,7 +103,7 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
       if (portRef.current !== port) return;
       break;
     }
-    if (portRef.current === port) await closePort(); // cable pulled
+    if (portRef.current === port) await closePort(false); // cable pulled
   }, [closePort]);
 
   /** Ask "who are you?" until a KQCs display answers (the board restarts when the port opens, so it can take a moment). */
@@ -112,9 +129,9 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
       portRef.current = port; writerRef.current = port.writable!.getWriter();
       void readLoop(port);
       if (await handshake()) return true;
-      await closePort(); setError('That device did not identify itself as a KQCs display.'); return false;
+      await closePort(false); setError('That device did not identify itself as a KQCs display.'); return false;
     } catch (e) {
-      await closePort();
+      await closePort(false);
       setError(e instanceof Error && /busy|in use|already/i.test(e.message) ? 'The port is in use by another tab or program (close the Arduino Serial Monitor).' : 'Could not open the port.');
       return false;
     } finally { busy.current = false; }
@@ -126,10 +143,23 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => { for (const p of await navigator.serial.getPorts()) { if (cancelled) return; if (await attach(p)) break; } if (!portRef.current) setStatus('disconnected'); })();
     const onConnect = (e: Event) => { void attach(e.target as SerialPort); };
-    const onDisconnect = (e: Event) => { if (e.target === portRef.current) void closePort(); };
-    navigator.serial.addEventListener('connect', onConnect); navigator.serial.addEventListener('disconnect', onDisconnect);
-    return () => { cancelled = true; navigator.serial.removeEventListener('connect', onConnect); navigator.serial.removeEventListener('disconnect', onDisconnect); };
-  }, [attach, closePort]);
+    const onDisconnect = (e: Event) => { if (e.target === portRef.current) void closePort(false); };
+    const onPageHide = () => {
+      if (writerRef.current && showingRef.current) {
+        showingRef.current = false;
+        void send({ cmd: 'clear' }, 500).catch(() => {});
+      }
+    };
+    navigator.serial.addEventListener('connect', onConnect);
+    navigator.serial.addEventListener('disconnect', onDisconnect);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      cancelled = true;
+      navigator.serial.removeEventListener('connect', onConnect);
+      navigator.serial.removeEventListener('disconnect', onDisconnect);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [attach, closePort, send]);
 
   const connect = useCallback(async (all = false) => {
     if (!('serial' in navigator)) return;
@@ -137,24 +167,44 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
     catch (e) { if (!(e instanceof DOMException && e.name === 'NotFoundError')) setError('Could not select the port.'); else setStatus(portRef.current ? 'ready' : 'disconnected'); }
   }, [attach]);
 
-  const armIdleClear = useCallback(() => {
-    if (idleTimer.current) clearTimeout(idleTimer.current);
-    idleTimer.current = setTimeout(() => { void send({ cmd: 'clear' }, 3000).catch(() => {}); }, IDLE_CLEAR_MS);
-  }, [send]);
-
-  const show = useCallback(async (card: FrameData) => {
-    const { bmp } = buildFrame(card, infoRef.current?.w ?? DEFAULT_W, infoRef.current?.h ?? DEFAULT_H); // the picture matches the screen the board reports
-    const r = await send({ cmd: 'show', bmp: toBase64(bmp), url: card.url }, 10000);
-    armIdleClear(); return r;
-  }, [send, armIdleClear]);
-
   const clear = useCallback(async () => {
+    displayGen.current++;
     if (!writerRef.current) return;
     if (idleTimer.current) clearTimeout(idleTimer.current);
-    await send({ cmd: 'clear' }, 4000).catch(() => {});
-  }, [send]);
+    showingRef.current = false;
+    await enqueue(() => send({ cmd: 'clear' }, 4000).catch(() => {}));
+  }, [send, enqueue]);
 
-  const test = useCallback(async () => { await send({ cmd: 'test' }, 4000); }, [send]);
+  const armIdleClear = useCallback(() => {
+    if (idleTimer.current) clearTimeout(idleTimer.current);
+    idleTimer.current = setTimeout(() => { void clear(); }, IDLE_CLEAR_MS);
+  }, [clear]);
+
+  const show = useCallback(async (card: FrameData, opts?: { writeNfc?: boolean }) => {
+    const myGen = ++displayGen.current;
+    const writeNfc = opts?.writeNfc !== false;
+    const { bmp } = buildFrame(card, infoRef.current?.w ?? DEFAULT_W, infoRef.current?.h ?? DEFAULT_H); // the picture matches the screen the board reports
+    const payload = { cmd: 'show', bmp: toBase64(bmp), url: writeNfc ? card.url : '' };
+    return enqueue(async () => {
+      // If a newer show or clear arrived while waiting in the queue, skip this obsolete frame.
+      if (myGen !== displayGen.current) return { ok: true, skipped: true };
+      const r = await send(payload, 10000);
+      if (myGen === displayGen.current) {
+        showingRef.current = true;
+        armIdleClear();
+      }
+      return r;
+    });
+  }, [send, enqueue, armIdleClear]);
+
+  const test = useCallback(async () => {
+    displayGen.current++;
+    if (idleTimer.current) clearTimeout(idleTimer.current);
+    showingRef.current = true;
+    await enqueue(() => send({ cmd: 'test' }, 4000));
+  }, [send, enqueue]);
+
+  const disconnect = useCallback(() => closePort(true), [closePort]);
 
   const getConfig = useCallback(async (): Promise<DisplayConfig> => {
     const r = await send({ cmd: 'getconfig' }, 3000);
@@ -166,8 +216,8 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
     await send({ cmd: 'config', panel: c.panel, invert: c.invert, rgb: c.rgb ? 1 : 0, rot: c.rot, mirror: c.mirror ? 1 : 0 }, 3000);
     setStatus('connecting');
     await new Promise((r) => setTimeout(r, 1500));
-    if (!(await handshake(12))) { await closePort(); throw new Error('The display did not come back. Unplug it and plug it in again.'); }
+    if (!(await handshake(12))) { await closePort(false); throw new Error('The display did not come back. Unplug it and plug it in again.'); }
   }, [send, handshake, closePort]);
 
-  return <DeviceCtx.Provider value={{ status, info, error, autoShow, setAutoShow, connect, disconnect: closePort, show, clear, test, getConfig, configure }}>{children}</DeviceCtx.Provider>;
+  return <DeviceCtx.Provider value={{ status, info, error, autoShow, setAutoShow, connect, disconnect, show, clear, test, getConfig, configure }}>{children}</DeviceCtx.Provider>;
 }

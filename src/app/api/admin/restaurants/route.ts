@@ -19,7 +19,13 @@ async function checkCode(code: string, selfId?: string) {
 
 export async function GET() {
   const g = await guard(['ADMIN']); if (g.res) return g.res;
-  const rs = await prisma.restaurant.findMany({ orderBy: { createdAt: 'asc' }, include: { _count: { select: { transactions: true, settlements: true } } } });
+  const rs = await prisma.restaurant.findMany({
+    orderBy: { createdAt: 'asc' },
+    select: {
+      id: true, code: true, name: true, kind: true, archivedAt: true, active: true, payableBalance: true,
+      _count: { select: { transactions: true, settlements: true } }
+    }
+  });
   return NextResponse.json(rs.map((r) => ({ id: r.id, code: r.code, name: r.name, kind: r.kind, archived: !!r.archivedAt, active: r.active, payable: fmt(r.payableBalance), used: r._count.transactions + r._count.settlements > 0 })));
 }
 

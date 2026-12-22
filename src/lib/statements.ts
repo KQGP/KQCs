@@ -28,9 +28,16 @@ export const sumLines = (lines: { amount: string }[]) => lines.reduce((s, l) => 
 
 /** What was owed to a merchant at a given moment: all net purchases up to then minus all payouts up to then. */
 export async function restaurantOwedAt(id: string, at: Date) {
-  const [c, p] = await Promise.all([
-    prisma.$queryRaw<{ s: Prisma.Decimal | null }[]>(Prisma.sql`SELECT COALESCE(SUM(CASE WHEN type = 'REVERSAL' THEN -amount ELSE amount END), 0) AS s FROM transactions WHERE restaurant_id = ${id}::uuid AND status = 'APPROVED' AND type IN ('REDEMPTION', 'REVERSAL') AND created_at <= ${at}`),
-    prisma.settlement.aggregate({ where: { restaurantId: id, createdAt: { lte: at } }, _sum: { amount: true } })
-  ]);
-  return D(c[0]?.s ?? 0).minus(p._sum.amount ?? 0);
+  const [row] = await prisma.$queryRaw<{ s: Prisma.Decimal | null }[]>(Prisma.sql`
+    SELECT
+      (SELECT COALESCE(SUM(CASE WHEN type = 'REVERSAL' THEN -amount ELSE amount END), 0)
+       FROM transactions
+       WHERE restaurant_id = ${id}::uuid AND status = 'APPROVED' AND type IN ('REDEMPTION', 'REVERSAL') AND created_at <= ${at})
+      -
+      (SELECT COALESCE(SUM(amount), 0)
+       FROM settlements
+       WHERE restaurant_id = ${id}::uuid AND created_at <= ${at})
+      AS s
+  `);
+  return D(row?.s ?? 0);
 }

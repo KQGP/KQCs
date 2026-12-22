@@ -24,13 +24,39 @@ class St25dv {
 
   Result clear() {                                      // an empty NDEF message: phones show nothing
     if (!present) return NO_CHIP;
-    static const uint8_t empty[] = { 0x03, 0x00, 0xFE };
-    return store(std::vector<uint8_t>(empty, empty + sizeof(empty)));
+    uint8_t start = 0;
+    if (!capabilityLength(start)) return ERROR;
+    uint8_t head[3];
+    if (!readBytes(start, head, 3)) return ERROR;
+    static const uint8_t empty[3] = { 0x03, 0x00, 0xFE };
+    if (head[0] == empty[0] && head[1] == empty[1] && head[2] == empty[2] && lastLen == 0) return WRITTEN;
+
+    // Work out how many bytes the previous NDEF TLV occupied so no leftover guest URL stays in memory.
+    size_t wipeLen = lastLen;
+    if (wipeLen < 3 && head[0] == 0x03) {
+      if (head[1] < 0xFF) wipeLen = (size_t)head[1] + 3;
+      else if (head[1] == 0xFF) {
+        uint8_t ext[2];
+        if (readBytes(start + 2, ext, 2)) wipeLen = ((size_t)ext[0] << 8 | ext[1]) + 5;
+      }
+    }
+    if (wipeLen > 1800) wipeLen = 1800;
+    if (wipeLen < 3) wipeLen = 3;
+
+    std::vector<uint8_t> buf(wipeLen, 0x00);
+    buf[0] = empty[0]; buf[1] = empty[1]; buf[2] = empty[2];
+    if (!writeBytes(start, buf.data(), buf.size())) return ERROR;
+    uint8_t back[3];
+    if (!readBytes(start, back, 3)) return ERROR;
+    if (back[0] != empty[0] || back[1] != empty[1] || back[2] != empty[2]) return ERROR;
+    lastLen = 0;
+    return WRITTEN;
   }
 
  private:
   static const uint8_t ADDR_USER = 0x53;               // user memory (E1 = E2 = 0)
   bool present = false;
+  size_t lastLen = 0;
 
   bool probe(uint8_t addr) { Wire.beginTransmission(addr); return Wire.endTransmission() == 0; }
 
@@ -88,6 +114,8 @@ class St25dv {
     if (!writeBytes(start, tlv.data(), tlv.size())) return ERROR;
     std::vector<uint8_t> back(tlv.size());               // read it back to be sure
     if (!readBytes(start, back.data(), back.size())) return ERROR;
-    return back == tlv ? WRITTEN : ERROR;
+    if (back != tlv) return ERROR;
+    lastLen = tlv.size();
+    return WRITTEN;
   }
 };

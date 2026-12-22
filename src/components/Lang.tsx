@@ -1,5 +1,5 @@
 'use client';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 type L = 'en' | 'ar';
 const Ctx = createContext<{ lang: L; setLang: (l: L) => void; t: (en: string, ar: string) => string }>({ lang: 'en', setLang: () => {}, t: (en) => en });
@@ -13,7 +13,9 @@ export function Providers({ children }: { children: ReactNode }) {
     localStorage.setItem('lang', lang);
   }, [lang]);
   useEffect(() => { if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); }, []);
-  return <Ctx.Provider value={{ lang, setLang, t: (en, ar) => (lang === 'ar' ? ar : en) }}>{children}</Ctx.Provider>;
+  const t = useCallback((en: string, ar: string) => (lang === 'ar' ? ar : en), [lang]);
+  const value = useMemo(() => ({ lang, setLang, t }), [lang, t]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
 export function LangToggle() {

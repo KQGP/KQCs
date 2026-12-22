@@ -34,24 +34,41 @@ export default function Hotel() {
   const [me, setMe] = useState<{ org: string; emailEnabled: boolean } | null>(null);
   const [sel, setSel] = useState<Detail | null>(null);
   const [opening, setOpening] = useState(false);
-  const [mode, setMode] = useState<'link' | 'scan'>('link');
-  const [qrs, setQrs] = useState({ link: '', scan: '' });
+  const [selQr, setSelQr] = useState('');
 
   const load = useCallback(async () => { const r = await api(`/api/passes/list?status=${view}`); if (r.ok) setList(r.data); }, [view]);
   useEffect(() => { api('/api/companies?active=1').then((r) => r.ok && setCompanies(r.data)); api('/api/auth/me').then((r) => r.ok && setMe(r.data)); }, []);
-  useEffect(() => { load(); const i = setInterval(load, 20000); return () => clearInterval(i); }, [load]);
+  useEffect(() => {
+    load();
+    const i = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 20000);
+    return () => clearInterval(i);
+  }, [load]);
   useRefetchOnFocus(load);
 
-  // The card in front of the customer: whatever is open on screen is also shown on the display / NFC tag, and cleared when closed.
-  const shownKey = issued ? `i:${issued.id}` : sel ? `s:${sel.wallet.id}:${sel.wallet.balance}:${sel.wallet.expiresAt}` : '';
+  // Sync the card display & NFC tag with the exact barcode shown on screen, and clear when closed or leaving the page.
+  const shownKey = issued
+    ? `i:${issued.id}:${issued.url}`
+    : sel
+      ? `s:${sel.wallet.id}:${sel.url}:${sel.wallet.balance}:${sel.wallet.expiresAt}:${sel.wallet.status}`
+      : '';
   useEffect(() => {
-    if (dev.status !== 'ready' || !dev.autoShow) return;
+    if (dev.status !== 'ready') return;
     const dateOnly = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Riyadh' });
     const card = issued ? { url: issued.url, guest: issued.guest, balance: issued.balance, room: issued.room, expiresAt: dateOnly(issued.expiresAt) }
       : sel ? { url: sel.url, guest: sel.wallet.guestName, balance: sel.wallet.balance, room: sel.wallet.roomOrRef, expiresAt: dateOnly(sel.wallet.expiresAt) } : null;
-    if (card) dev.show({ ...card, org: me?.org ?? '' }).catch((e) => toast(e instanceof Error ? e.message : 'Display error', 'bad'));
-    else void dev.clear();
+    if (card) {
+      if (dev.autoShow) {
+        dev.show({ ...card, org: me?.org ?? '' }).then((r) => {
+          if (r && (r.nfc === 'error' || r.nfc === 'too_long')) {
+            toast(t('Shown on the display, but the NFC tag could not be written (tag was cleared).', 'عُرضت على الشاشة لكن تعذرت الكتابة على وسم NFC (تم مسحه).'), 'bad');
+          }
+        }).catch((e) => toast(e instanceof Error ? e.message : 'Display error', 'bad'));
+      }
+    } else {
+      void dev.clear();
+    }
   }, [shownKey, dev.status, dev.autoShow]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { void dev.clear(); }, [dev.clear]);
 
   const info = (s: string, reason: string | null): ['ok' | 'muted' | 'bad' | 'warn', string] =>
     s === 'ACTIVE' ? ['ok', t('Active', 'نشطة')] : s === 'EXPIRED' ? ['muted', t('Expired', 'منتهية')] : reason === 'CANCELLED' ? ['bad', t('Cancelled', 'ملغاة')] : reason === 'COMPANY' ? ['warn', t('Stopped (company)', 'موقوفة (الشركة)')] : ['warn', t('Stopped', 'موقوفة')];
@@ -71,13 +88,12 @@ export default function Hotel() {
     setF({ companyId: f.companyId, guestName: '', roomOrRef: '', phone: '', email: '', ...DEFAULTS }); load();
   }
 
-  async function openRecord(id: string, keepMode = false) {
+  async function openRecord(id: string) {
     setOpening(true);
     const r = await api<Detail>(`/api/passes/detail?id=${id}`);
     setOpening(false);
     if (!r.ok) return toast(t('Could not open this record', 'تعذر فتح السجل'), 'bad');
-    setQrs({ link: await QRCode.toDataURL(r.data.url, { width: 420, margin: 1 }), scan: await QRCode.toDataURL(r.data.wallet.token, { width: 420, margin: 2, errorCorrectionLevel: 'M' }) });
-    if (!keepMode) setMode('link');
+    setSelQr(await QRCode.toDataURL(r.data.url, { width: 420, margin: 1 }));
     setSel(r.data);
   }
 
@@ -93,7 +109,7 @@ export default function Hotel() {
     setBusy(false);
     if (!r.ok) return toast(r.data.error, 'bad');
     toast(action === 'REPLACE_QR' ? t('New QR created. The old one is disabled.', 'تم إنشاء رمز جديد وتعطيل القديم.') : name ? `${name}: ${t('done', 'تم')}` : t('Done', 'تم'));
-    load(); if (sel?.wallet.id === id) openRecord(id, action !== 'REPLACE_QR');
+    load(); if (sel?.wallet.id === id) openRecord(id);
   }
 
   const cols: Col<W>[] = [
@@ -189,12 +205,9 @@ export default function Hotel() {
             </div>
             <div className="grid gap-4 sm:grid-cols-[auto_1fr]">
               <div className="text-center">
-                <div className="mb-2 inline-flex rounded-xl bg-ink/5 p-1">
-                  {(['link', 'scan'] as const).map((m) => <button key={m} className={`rounded-lg px-3 py-1 text-xs font-semibold ${mode === m ? 'bg-white shadow-sm' : 'text-ink/60'}`} onClick={() => setMode(m)}>{m === 'link' ? t('Guest link', 'رابط الضيف') : t('Cashier code', 'رمز الكاشير')}</button>)}
-                </div>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={mode === 'link' ? qrs.link : qrs.scan} alt="QR" className="mx-auto h-52 w-52 rounded-xl border border-ink/10" />
-                <p className="mx-auto mt-1 max-w-[13rem] text-xs text-ink/50">{mode === 'link' ? t('Guest scans to open their card.', 'يمسحه الضيف لفتح بطاقته.') : t('The code the cashier scans to take payment.', 'الرمز الذي يمسحه الكاشير للدفع.')}</p>
+                <img src={selQr} alt="QR" className="mx-auto h-52 w-52 rounded-xl border border-ink/10" />
+                <p className="mx-auto mt-1 max-w-[13rem] text-xs text-ink/50">{t('Guest scans to open their card, or cashier scans for payment.', 'يمسحه الضيف لفتح بطاقته أو الكاشير للدفع.')}</p>
               </div>
               <div className="space-y-3">
                 {canAct && (
@@ -210,7 +223,7 @@ export default function Hotel() {
               </div>
             </div>
 
-            <SendPanel target={{ room: sel.wallet.roomOrRef, id: sel.wallet.id, token: sel.wallet.token, url: sel.url, guest: sel.wallet.guestName, balance: sel.wallet.balance, expiresAt: sel.wallet.expiresAt, phone: sel.wallet.phone, email: sel.wallet.email }} org={me?.org ?? ''} emailEnabled={!!me?.emailEnabled} onSaved={() => { load(); openRecord(sel.wallet.id, true); }} />
+            <SendPanel target={{ room: sel.wallet.roomOrRef, id: sel.wallet.id, token: sel.wallet.token, url: sel.url, guest: sel.wallet.guestName, balance: sel.wallet.balance, expiresAt: sel.wallet.expiresAt, phone: sel.wallet.phone, email: sel.wallet.email }} org={me?.org ?? ''} emailEnabled={!!me?.emailEnabled} onSaved={() => { load(); openRecord(sel.wallet.id); }} />
 
             <div>
               <h3 className="mb-2 text-sm font-bold">{t('History', 'السجل')}</h3>

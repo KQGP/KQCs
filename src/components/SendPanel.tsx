@@ -65,7 +65,10 @@ export default function SendPanel({ target, org, emailEnabled, onSaved }: { targ
   async function showOnDisplay() {
     try {
       const r = await dev.show({ url: target.url, org, guest: target.guest, balance: target.balance, room: target.room, expiresAt: new Date(target.expiresAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Riyadh' }) });
-      toast(r.nfc === 'written' ? t('Shown on the display and written to the NFC tag.', 'عُرضت على الشاشة وكُتبت على وسم NFC.') : t('Shown on the display.', 'عُرضت على الشاشة.'));
+      if (r.skipped) return;
+      if (r.nfc === 'written') toast(t('Shown on the display and written to the NFC tag.', 'عُرضت على الشاشة وكُتبت على وسم NFC.'));
+      else if (r.nfc === 'error' || r.nfc === 'too_long') toast(t('Shown on the display, but the NFC tag could not be written (tag was cleared).', 'عُرضت على الشاشة لكن تعذرت الكتابة على وسم NFC (تم مسحه).'), 'bad');
+      else toast(t('Shown on the display.', 'عُرضت على الشاشة.'));
     } catch (e) { toast(e instanceof Error ? e.message : 'Display error', 'bad'); }
   }
 

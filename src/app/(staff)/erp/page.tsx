@@ -1,14 +1,18 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { useLang } from '@/components/Lang';
 import { DateRange } from '@/components/DateRange';
 import { PageHeader, Skeleton, Stat } from '@/components/ui';
 import { api, money, riyadhToday, useRefetchOnFocus } from '@/lib/client';
 
 type O = {
-  passesIssued: number; issued: number; consumed: number; meals: number; reversed: number; voided: number; unspentCredit: number; owedToRestaurants: number; paidOut: number;
+  passesIssued: number; issued: number; consumed: number; meals: number; reversed: number; voided: number;
+  unspentCredit: number; pausedCredit: number; owedToRestaurants: number; paidOut: number;
   receivables: number; receivablesCount: number; invoiced: number; byMonth: boolean;
-  points: { label: string; value: number; meals: number }[]; topRestaurants: { name: string; net: number; meals: number }[]; topCompanies: { name: string; net: number; meals: number }[];
+  points: { label: string; value: number; meals: number }[];
+  topRestaurants: { name: string; net: number; meals: number }[];
+  topCompanies: { name: string; net: number; meals: number }[];
 };
 
 function Bars({ points, t }: { points: O['points']; t: (a: string, b: string) => string }) {
@@ -40,15 +44,49 @@ export default function Overview() {
   const today = riyadhToday();
   const [range, setRange] = useState({ from: `${today.slice(0, 8)}01`, to: today });
   const [o, setO] = useState<O | null>(null);
-  const load = useCallback(async () => { const r = await api(`/api/accounting/overview?from=${range.from}&to=${range.to}`); if (r.ok) setO(r.data); }, [range]);
-  useEffect(() => { setO(null); load(); }, [load]);
-  useRefetchOnFocus(load);
+  const [err, setErr] = useState<'load' | 'network' | string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const load = useCallback(async (clear = false) => {
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    if (clear) setO(null);
+    setErr(null);
+    try {
+      const r = await api<O & { error?: string }>(`/api/accounting/overview?from=${range.from}&to=${range.to}`, { signal: ac.signal });
+      if (ac.signal.aborted) return;
+      if (r.ok) setO(r.data);
+      else setErr(r.data?.error ?? 'load');
+    } catch (e: any) {
+      if (e?.name === 'AbortError' || ac.signal.aborted) return;
+      setErr('network');
+    }
+  }, [range]);
+
+  useEffect(() => {
+    void load(true);
+    return () => abortRef.current?.abort();
+  }, [load]);
+  useRefetchOnFocus(() => { void load(false); });
   const v = (n: number | undefined) => (o && n !== undefined ? money(n) : null);
+  const unspentHint = o
+    ? (o.pausedCredit > 0
+      ? t(`Includes ${money(o.pausedCredit)} SAR paused`, `يشمل ${money(o.pausedCredit)} ريال من البطاقات الموقوفة`)
+      : t('Liability to guests', 'التزام تجاه الضيوف'))
+    : t('Liability to guests', 'التزام تجاه الضيوف');
 
   return (
     <>
       <PageHeader title={t('Accounting overview', 'نظرة عامة محاسبية')} subtitle={t('Credit issued, purchases made, what is owed and what is still to collect.', 'الرصيد المُصدر والمشتريات والمستحقات والمبالغ المتبقية للتحصيل.')} />
       <DateRange from={range.from} to={range.to} onChange={(from, to) => setRange({ from, to })} />
+
+      {err && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-bad/20 bg-bad/5 px-4 py-3 text-sm text-bad">
+          <span>{err === 'load' ? t('Could not load overview data.', 'تعذر تحميل بيانات النظرة العامة.') : err === 'network' ? t('Connection error while loading overview data.', 'خطأ في الاتصال أثناء تحميل بيانات النظرة العامة.') : err}</span>
+          <button type="button" className="btn-ghost btn-sm" onClick={() => void load(true)}><RefreshCw size={14} />{t('Retry', 'إعادة المحاولة')}</button>
+        </div>
+      )}
 
       <section className="space-y-2">
         <h2 className="text-xs font-bold uppercase tracking-wider text-ink/50">{t('In this period', 'في هذه الفترة')}</h2>
@@ -63,7 +101,7 @@ export default function Overview() {
       <section className="space-y-2">
         <h2 className="text-xs font-bold uppercase tracking-wider text-ink/50">{t('Right now', 'الآن')}</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Stat label={t('Unspent guest credit', 'رصيد ضيوف غير مستخدم')} value={v(o?.unspentCredit)} unit="SAR" hint={t('Liability to guests', 'التزام تجاه الضيوف')} />
+          <Stat label={t('Unspent guest credit', 'رصيد ضيوف غير مستخدم')} value={v(o?.unspentCredit)} unit="SAR" hint={unspentHint} />
           <Stat label={t('Owed to merchants', 'مستحق للتجار')} value={v(o?.owedToRestaurants)} unit="SAR" tone="warn" />
           <Stat label={t('Invoices to collect', 'فواتير للتحصيل')} value={v(o?.receivables)} unit="SAR" hint={o && `${o.receivablesCount} ${t('unpaid', 'غير مدفوعة')}`} tone="warn" />
           <Stat label={t('Invoiced in period', 'مفوتر في الفترة')} value={v(o?.invoiced)} unit="SAR" />

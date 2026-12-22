@@ -20,8 +20,13 @@ function DisplaySetup({ onClose }: { onClose: () => void }) {
   useEffect(() => { if (d.info) { try { setPreview(buildFrame(SAMPLE, d.info.w, d.info.h).preview); } catch { /* ignore */ } } }, [d.info]);
   const run = async (fn: () => Promise<unknown>, ok?: string) => { setBusy(true); try { await fn(); if (ok) toast(ok); } catch (e) { toast(e instanceof Error ? e.message : 'Display error', 'bad'); } setBusy(false); };
 
+  const handleClose = () => {
+    void d.clear();
+    onClose();
+  };
+
   return (
-    <Modal wide title={t('Display setup', 'إعداد الشاشة')} onClose={onClose}>
+    <Modal wide title={t('Display setup', 'إعداد الشاشة')} onClose={handleClose}>
       {!c ? <p className="text-sm">…</p> : (
         <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
           <div className="space-y-3">
@@ -47,7 +52,7 @@ function DisplaySetup({ onClose }: { onClose: () => void }) {
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-brand" checked={c.rgb} onChange={(e) => setC({ ...c, rgb: e.target.checked })} />{t('Swap red and blue', 'تبديل الأحمر والأزرق')}</label>
             <div className="flex flex-wrap gap-2 pt-1">
               <button className="btn-ghost" disabled={busy} onClick={() => run(() => d.test())}>{t('Show test pattern', 'عرض اختبار الشاشة')}</button>
-              <button className="btn-ghost" disabled={busy} onClick={() => run(() => d.show(SAMPLE), t('Sample card shown.', 'تم عرض بطاقة تجريبية.'))}>{t('Show sample card', 'عرض بطاقة تجريبية')}</button>
+              <button className="btn-ghost" disabled={busy} onClick={() => run(() => d.show(SAMPLE, { writeNfc: false }), t('Sample card shown.', 'تم عرض بطاقة تجريبية.'))}>{t('Show sample card', 'عرض بطاقة تجريبية')}</button>
               <BusyButton busy={busy} onClick={() => run(() => d.configure(c), t('Saved. The display restarted.', 'تم الحفظ وأُعيد تشغيل الشاشة.'))}>{t('Save and restart display', 'حفظ وإعادة تشغيل الشاشة')}</BusyButton>
             </div>
           </div>

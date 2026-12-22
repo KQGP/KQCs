@@ -5,7 +5,22 @@ export const dynamic = 'force-dynamic';
 
 // Public: the guest card page refreshes balance and recent purchases from here.
 export async function GET(_: Request, { params }: { params: { token: string } }) {
-  const w = await prisma.guestWallet.findUnique({ where: { passToken: params.token }, include: { transactions: { where: { status: 'APPROVED', type: 'REDEMPTION' }, orderBy: { createdAt: 'desc' }, take: 10, include: { restaurant: true, reversedBy: true } } } });
+  const w = await prisma.guestWallet.findUnique({
+    where: { passToken: params.token },
+    select: {
+      currentBalance: true, status: true, stopReason: true, expiresAt: true,
+      transactions: {
+        where: { status: 'APPROVED', type: 'REDEMPTION' },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+        select: {
+          id: true, createdAt: true, amount: true,
+          restaurant: { select: { name: true } },
+          reversedBy: { select: { id: true } }
+        }
+      }
+    }
+  });
   if (!w) return NextResponse.json({ error: 'not found' }, { status: 404 });
   const expired = w.status === 'ACTIVE' && w.expiresAt.getTime() <= Date.now();
   return NextResponse.json({

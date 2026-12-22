@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { fmt } from '@/lib/money';
 import { audit, guard } from '@/lib/auth';
@@ -6,20 +7,64 @@ import { syncWallets } from '@/lib/wallet-sync';
 export const dynamic = 'force-dynamic';
 const fail = (e: any) => NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
 
+type CompanyRow = {
+  id: string;
+  name: string;
+  contact_email: string;
+  credit_limit: Prisma.Decimal;
+  active: boolean;
+  archived_at: Date | null;
+  passes: number;
+  invoices: number;
+  outstanding: Prisma.Decimal;
+  live_cards: number;
+  stopped_by_company: number;
+};
+
 export async function GET(req: Request) {
   const g = await guard(['ADMIN', 'ACCOUNTANT', 'STAFF']); if (g.res) return g.res;
   const onlyActive = new URL(req.url).searchParams.get('active') === '1';
-  const live = { status: 'ACTIVE' as const, expiresAt: { gt: new Date() } };
-  const [c, agg, stopped] = await Promise.all([
-    prisma.company.findMany({ where: onlyActive ? { active: true } : {}, orderBy: { name: 'asc' }, include: { _count: { select: { wallets: true, invoices: true } } } }),
-    prisma.guestWallet.groupBy({ by: ['companyId'], where: live, _sum: { currentBalance: true }, _count: true }),
-    prisma.guestWallet.groupBy({ by: ['companyId'], where: { status: 'SUSPENDED', stopReason: 'COMPANY' }, _count: true })
-  ]);
-  return NextResponse.json(c.map((x) => ({
-    id: x.id, name: x.name, contactEmail: x.contactEmail, creditLimit: fmt(x.creditLimit), active: x.active, passes: x._count.wallets, hasInvoices: x._count.invoices > 0, archived: !!x.archivedAt,
-    outstanding: fmt(agg.find((a) => a.companyId === x.id)?._sum.currentBalance ?? 0),
-    liveCards: agg.find((a) => a.companyId === x.id)?._count ?? 0,
-    stoppedByCompany: stopped.find((a) => a.companyId === x.id)?._count ?? 0
+  const whereSql = onlyActive ? Prisma.sql`WHERE c.active = TRUE` : Prisma.empty;
+  const rows = await prisma.$queryRaw<CompanyRow[]>(Prisma.sql`
+    SELECT
+      c.id::text AS id,
+      c.name,
+      c.contact_email,
+      c.credit_limit,
+      c.active,
+      c.archived_at,
+      COALESCE(w.passes, 0)::int AS passes,
+      COALESCE(inv.cnt, 0)::int AS invoices,
+      COALESCE(w.outstanding, 0) AS outstanding,
+      COALESCE(w.live_cards, 0)::int AS live_cards,
+      COALESCE(w.stopped_by_company, 0)::int AS stopped_by_company
+    FROM companies c
+    LEFT JOIN (
+      SELECT
+        company_id,
+        COUNT(*)::int AS passes,
+        COALESCE(SUM(current_balance) FILTER (
+          WHERE expires_at > NOW() AND status IN ('ACTIVE', 'SUSPENDED') AND COALESCE(stop_reason, '') <> 'CANCELLED'
+        ), 0) AS outstanding,
+        (COUNT(*) FILTER (WHERE status = 'ACTIVE' AND expires_at > NOW()))::int AS live_cards,
+        (COUNT(*) FILTER (WHERE status = 'SUSPENDED' AND stop_reason = 'COMPANY'))::int AS stopped_by_company
+      FROM guest_wallets
+      GROUP BY company_id
+    ) w ON w.company_id = c.id
+    LEFT JOIN (
+      SELECT company_id, COUNT(*)::int AS cnt
+      FROM invoices
+      GROUP BY company_id
+    ) inv ON inv.company_id = c.id
+    ${whereSql}
+    ORDER BY c.name ASC
+  `);
+  return NextResponse.json(rows.map((x) => ({
+    id: x.id, name: x.name, contactEmail: x.contact_email, creditLimit: fmt(x.credit_limit), active: x.active,
+    passes: x.passes, hasInvoices: x.invoices > 0, archived: !!x.archived_at,
+    outstanding: fmt(x.outstanding),
+    liveCards: x.live_cards,
+    stoppedByCompany: x.stopped_by_company
   })));
 }
 

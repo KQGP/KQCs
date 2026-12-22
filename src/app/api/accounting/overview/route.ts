@@ -6,54 +6,151 @@ import { parseRange } from '@/lib/dates';
 export const dynamic = 'force-dynamic';
 const n = (v: unknown) => Number(v ?? 0);
 
+type OverviewRow = {
+  issued: Prisma.Decimal | string | number;
+  gross: Prisma.Decimal | string | number;
+  reversed: Prisma.Decimal | string | number;
+  voided: Prisma.Decimal | string | number;
+  meals: number;
+  reversals: number;
+  passes: number;
+  liability: Prisma.Decimal | string | number;
+  paused_credit: Prisma.Decimal | string | number;
+  payable: Prisma.Decimal | string | number;
+  paid_out: Prisma.Decimal | string | number;
+  receivables: Prisma.Decimal | string | number;
+  receivables_count: number;
+  invoiced: Prisma.Decimal | string | number;
+  series: { k: string; net: number; meals: number }[];
+  top_restaurants: { name: string; net: number; meals: number }[];
+  top_companies: { name: string; net: number; meals: number }[];
+};
+
 export async function GET(req: Request) {
   const g = await guard(['ADMIN', 'ACCOUNTANT']); if (g.res) return g.res;
-  const u = new URL(req.url);
-  const { from, to, start, end } = parseRange(u.searchParams.get('from'), u.searchParams.get('to'));
-  const days = Math.round((end.getTime() - start.getTime()) / 86400_000);
-  const byMonth = days > 62;
+  try {
+    const u = new URL(req.url);
+    const { from, to, start, end } = parseRange(u.searchParams.get('from'), u.searchParams.get('to'));
+    const days = Math.round((end.getTime() - start.getTime()) / 86400_000);
+    const byMonth = days > 62;
+    const bucketFmt = Prisma.raw(byMonth ? "'YYYY-MM'" : "'YYYY-MM-DD'");
 
-  const [[agg], passes, liability, payable, paidOut, receivable, invoiced, series, topRestaurants, topCompanies] = await Promise.all([
-    prisma.$queryRaw<any[]>(Prisma.sql`
-      SELECT COALESCE(SUM(amount) FILTER (WHERE type = 'ISSUANCE'), 0) AS issued, COALESCE(SUM(amount) FILTER (WHERE type = 'REDEMPTION'), 0) AS gross,
-             COALESCE(SUM(amount) FILTER (WHERE type = 'REVERSAL'), 0) AS reversed, COALESCE(SUM(amount) FILTER (WHERE type = 'EXPIRY_VOID'), 0) AS voided,
-             (COUNT(*) FILTER (WHERE type = 'REDEMPTION'))::int AS meals, (COUNT(*) FILTER (WHERE type = 'REVERSAL'))::int AS reversals
-      FROM transactions WHERE status = 'APPROVED' AND created_at BETWEEN ${start} AND ${end}`),
-    prisma.guestWallet.count({ where: { createdAt: { gte: start, lte: end } } }),
-    prisma.guestWallet.aggregate({ where: { status: 'ACTIVE', expiresAt: { gt: new Date() } }, _sum: { currentBalance: true } }),
-    prisma.restaurant.aggregate({ _sum: { payableBalance: true } }),
-    prisma.settlement.aggregate({ where: { createdAt: { gte: start, lte: end } }, _sum: { amount: true } }),
-    prisma.invoice.aggregate({ where: { status: 'ISSUED' }, _sum: { total: true }, _count: true }),
-    prisma.invoice.aggregate({ where: { status: { not: 'VOID' }, createdAt: { gte: start, lte: end } }, _sum: { total: true } }),
-    prisma.$queryRaw<any[]>(Prisma.sql`
-      SELECT to_char(timezone('Asia/Riyadh', created_at), ${byMonth ? 'YYYY-MM' : 'YYYY-MM-DD'}) AS k,
-             SUM(CASE WHEN type = 'REVERSAL' THEN -amount ELSE amount END) AS net, (COUNT(*) FILTER (WHERE type = 'REDEMPTION'))::int AS meals
-      FROM transactions WHERE status = 'APPROVED' AND type IN ('REDEMPTION', 'REVERSAL') AND created_at BETWEEN ${start} AND ${end} GROUP BY 1 ORDER BY 1`),
-    prisma.$queryRaw<any[]>(Prisma.sql`
-      SELECT r.name, SUM(CASE WHEN t.type = 'REVERSAL' THEN -t.amount ELSE t.amount END) AS net, (COUNT(*) FILTER (WHERE t.type = 'REDEMPTION'))::int AS meals
-      FROM transactions t JOIN restaurants r ON r.id = t.restaurant_id
-      WHERE t.status = 'APPROVED' AND t.type IN ('REDEMPTION', 'REVERSAL') AND t.created_at BETWEEN ${start} AND ${end} GROUP BY r.name ORDER BY net DESC LIMIT 5`),
-    prisma.$queryRaw<any[]>(Prisma.sql`
-      SELECT c.name, SUM(CASE WHEN t.type = 'REVERSAL' THEN -t.amount ELSE t.amount END) AS net, (COUNT(*) FILTER (WHERE t.type = 'REDEMPTION'))::int AS meals
-      FROM transactions t JOIN guest_wallets w ON w.id = t.wallet_id JOIN companies c ON c.id = w.company_id
-      WHERE t.status = 'APPROVED' AND t.type IN ('REDEMPTION', 'REVERSAL') AND t.created_at BETWEEN ${start} AND ${end} GROUP BY c.name ORDER BY net DESC LIMIT 5`)
-  ]);
+    // Single round-trip CTE query so PgBouncer/serverless poolers never stall or exhaust connections.
+    const [row] = await prisma.$queryRaw<OverviewRow[]>(Prisma.sql`
+      WITH tx_period AS (
+        SELECT type, amount, created_at, restaurant_id, wallet_id
+        FROM transactions
+        WHERE status = 'APPROVED' AND created_at >= ${start} AND created_at <= ${end}
+      ),
+      agg AS (
+        SELECT
+          COALESCE(SUM(amount) FILTER (WHERE type = 'ISSUANCE'), 0) AS issued,
+          COALESCE(SUM(amount) FILTER (WHERE type = 'REDEMPTION'), 0) AS gross,
+          COALESCE(SUM(amount) FILTER (WHERE type = 'REVERSAL'), 0) AS reversed,
+          COALESCE(SUM(amount) FILTER (WHERE type = 'EXPIRY_VOID'), 0) AS voided,
+          (COUNT(*) FILTER (WHERE type = 'REDEMPTION'))::int AS meals,
+          (COUNT(*) FILTER (WHERE type = 'REVERSAL'))::int AS reversals
+        FROM tx_period
+      ),
+      series AS (
+        SELECT COALESCE(json_agg(s ORDER BY s.k), '[]'::json) AS rows
+        FROM (
+          SELECT to_char(timezone('Asia/Riyadh', created_at), ${bucketFmt}) AS k,
+                 SUM(CASE WHEN type = 'REVERSAL' THEN -amount ELSE amount END) AS net,
+                 (COUNT(*) FILTER (WHERE type = 'REDEMPTION'))::int AS meals
+          FROM tx_period
+          WHERE type IN ('REDEMPTION', 'REVERSAL')
+          GROUP BY 1
+        ) s
+      ),
+      top_r AS (
+        SELECT COALESCE(json_agg(x ORDER BY x.net DESC), '[]'::json) AS rows
+        FROM (
+          SELECT r.name,
+                 SUM(CASE WHEN t.type = 'REVERSAL' THEN -t.amount ELSE t.amount END) AS net,
+                 (COUNT(*) FILTER (WHERE t.type = 'REDEMPTION'))::int AS meals
+          FROM tx_period t
+          JOIN restaurants r ON r.id = t.restaurant_id
+          WHERE t.type IN ('REDEMPTION', 'REVERSAL')
+          GROUP BY r.name
+          ORDER BY net DESC
+          LIMIT 5
+        ) x
+      ),
+      top_c AS (
+        SELECT COALESCE(json_agg(x ORDER BY x.net DESC), '[]'::json) AS rows
+        FROM (
+          SELECT c.name,
+                 SUM(CASE WHEN t.type = 'REVERSAL' THEN -t.amount ELSE t.amount END) AS net,
+                 (COUNT(*) FILTER (WHERE t.type = 'REDEMPTION'))::int AS meals
+          FROM tx_period t
+          JOIN guest_wallets w ON w.id = t.wallet_id
+          JOIN companies c ON c.id = w.company_id
+          WHERE t.type IN ('REDEMPTION', 'REVERSAL')
+          GROUP BY c.name
+          ORDER BY net DESC
+          LIMIT 5
+        ) x
+      ),
+      liability AS (
+        SELECT
+          COALESCE(SUM(current_balance), 0) AS total,
+          COALESCE(SUM(current_balance) FILTER (WHERE status = 'SUSPENDED'), 0) AS paused
+        FROM guest_wallets
+        WHERE expires_at > NOW()
+          AND status IN ('ACTIVE', 'SUSPENDED')
+          AND COALESCE(stop_reason, '') <> 'CANCELLED'
+      )
+      SELECT
+        a.issued, a.gross, a.reversed, a.voided, a.meals, a.reversals,
+        (SELECT COUNT(*)::int FROM guest_wallets WHERE created_at >= ${start} AND created_at <= ${end}) AS passes,
+        l.total AS liability,
+        l.paused AS paused_credit,
+        (SELECT COALESCE(SUM(payable_balance), 0) FROM restaurants) AS payable,
+        (SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE created_at >= ${start} AND created_at <= ${end}) AS paid_out,
+        (SELECT COALESCE(SUM(total), 0) FROM invoices WHERE status = 'ISSUED') AS receivables,
+        (SELECT COUNT(*)::int FROM invoices WHERE status = 'ISSUED') AS receivables_count,
+        (SELECT COALESCE(SUM(total), 0) FROM invoices WHERE status <> 'VOID' AND created_at >= ${start} AND created_at <= ${end}) AS invoiced,
+        s.rows AS series,
+        tr.rows AS top_restaurants,
+        tc.rows AS top_companies
+      FROM agg a, liability l, series s, top_r tr, top_c tc
+    `);
 
-  // fill empty days so the chart shows gaps honestly
-  const map = new Map(series.map((s) => [s.k as string, s]));
-  const points: { label: string; value: number; meals: number }[] = [];
-  if (byMonth) series.forEach((s) => points.push({ label: s.k, value: n(s.net), meals: s.meals }));
-  else for (let d = new Date(from + 'T00:00:00Z'); d <= new Date(to + 'T00:00:00Z'); d = new Date(d.getTime() + 86400_000)) {
-    const k = d.toISOString().slice(0, 10); const s = map.get(k);
-    points.push({ label: k, value: n(s?.net), meals: s?.meals ?? 0 });
+    const series = Array.isArray(row?.series) ? row.series : [];
+    const topRestaurants = Array.isArray(row?.top_restaurants) ? row.top_restaurants : [];
+    const topCompanies = Array.isArray(row?.top_companies) ? row.top_companies : [];
+
+    // fill empty days so the chart shows gaps honestly
+    const map = new Map(series.map((s) => [s.k, s]));
+    const points: { label: string; value: number; meals: number }[] = [];
+    if (byMonth) series.forEach((s) => points.push({ label: s.k, value: n(s.net), meals: n(s.meals) }));
+    else for (let d = new Date(from + 'T00:00:00Z'); d <= new Date(to + 'T00:00:00Z'); d = new Date(d.getTime() + 86400_000)) {
+      const k = d.toISOString().slice(0, 10); const s = map.get(k);
+      points.push({ label: k, value: n(s?.net), meals: n(s?.meals) });
+    }
+    const net = n(row?.gross) - n(row?.reversed);
+    return NextResponse.json({
+      from, to,
+      passesIssued: n(row?.passes),
+      issued: n(row?.issued),
+      consumed: net,
+      meals: n(row?.meals) - n(row?.reversals),
+      reversed: n(row?.reversed),
+      voided: n(row?.voided),
+      unspentCredit: n(row?.liability),
+      pausedCredit: n(row?.paused_credit),
+      owedToRestaurants: n(row?.payable),
+      paidOut: n(row?.paid_out),
+      receivables: n(row?.receivables),
+      receivablesCount: n(row?.receivables_count),
+      invoiced: n(row?.invoiced),
+      points, byMonth,
+      topRestaurants: topRestaurants.map((r) => ({ name: r.name, net: n(r.net), meals: n(r.meals) })),
+      topCompanies: topCompanies.map((r) => ({ name: r.name, net: n(r.net), meals: n(r.meals) }))
+    });
+  } catch (e) {
+    console.error('overview query failed', e);
+    return NextResponse.json({ error: 'Failed to load overview data' }, { status: 500 });
   }
-  const net = n(agg.gross) - n(agg.reversed);
-  return NextResponse.json({
-    from, to, passesIssued: passes, issued: n(agg.issued), consumed: net, meals: agg.meals - agg.reversals, reversed: n(agg.reversed), voided: n(agg.voided),
-    unspentCredit: n(liability._sum.currentBalance), owedToRestaurants: n(payable._sum.payableBalance), paidOut: n(paidOut._sum.amount),
-    receivables: n(receivable._sum.total), receivablesCount: receivable._count, invoiced: n(invoiced._sum.total),
-    points, byMonth,
-    topRestaurants: topRestaurants.map((r) => ({ name: r.name, net: n(r.net), meals: r.meals })),
-    topCompanies: topCompanies.map((r) => ({ name: r.name, net: n(r.net), meals: r.meals }))
-  });
 }

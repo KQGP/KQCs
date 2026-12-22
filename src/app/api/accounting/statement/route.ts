@@ -1,12 +1,30 @@
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { guard } from '@/lib/auth';
 import { parseRange } from '@/lib/dates';
 import { D, fmt } from '@/lib/money';
-import { restaurantOwedAt, statementLines, sumLines } from '@/lib/statements';
+import { statementLines, sumLines } from '@/lib/statements';
 import { orgIssuer } from '@/lib/brand';
 export const dynamic = 'force-dynamic';
 const csvCell = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+
+type CompanySummary = {
+  name: string;
+  contact_email: string;
+  issued: Prisma.Decimal;
+  voided: Prisma.Decimal;
+  unspent: Prisma.Decimal;
+  passes: number;
+};
+
+type RestaurantSummary = {
+  name: string;
+  code: string | null;
+  opening: Prisma.Decimal;
+  closing: Prisma.Decimal;
+  payouts: { id: string; number: number; at: string; amount: number | string; note: string | null }[];
+};
 
 export async function GET(req: Request) {
   const g = await guard(['ADMIN', 'ACCOUNTANT']); if (g.res) return g.res;
@@ -20,25 +38,63 @@ export async function GET(req: Request) {
     let extras: Record<string, unknown> = {};
 
     if (kind === 'company') {
-      const c = await prisma.company.findUnique({ where: { id } });
+      const [c] = await prisma.$queryRaw<CompanySummary[]>(Prisma.sql`
+        SELECT
+          c.name,
+          c.contact_email,
+          (SELECT COALESCE(SUM(t.amount), 0)
+           FROM transactions t JOIN guest_wallets w ON w.id = t.wallet_id
+           WHERE w.company_id = c.id AND t.type = 'ISSUANCE' AND t.status = 'APPROVED' AND t.created_at >= ${start} AND t.created_at <= ${end}) AS issued,
+          (SELECT COALESCE(SUM(t.amount), 0)
+           FROM transactions t JOIN guest_wallets w ON w.id = t.wallet_id
+           WHERE w.company_id = c.id AND t.type = 'EXPIRY_VOID' AND t.status = 'APPROVED' AND t.created_at >= ${start} AND t.created_at <= ${end}) AS voided,
+          (SELECT COALESCE(SUM(current_balance), 0)
+           FROM guest_wallets
+           WHERE company_id = c.id AND expires_at > NOW() AND status IN ('ACTIVE', 'SUSPENDED') AND COALESCE(stop_reason, '') <> 'CANCELLED') AS unspent,
+          (SELECT COUNT(*)::int
+           FROM guest_wallets
+           WHERE company_id = c.id AND created_at >= ${start} AND created_at <= ${end}) AS passes
+        FROM companies c
+        WHERE c.id = ${id}::uuid
+      `);
       if (!c) throw new Error('Company not found');
-      entity = { name: c.name, sub: c.contactEmail };
-      const [iss, voi, live, passes] = await Promise.all([
-        prisma.transaction.aggregate({ where: { type: 'ISSUANCE', status: 'APPROVED', createdAt: { gte: start, lte: end }, wallet: { companyId: id } }, _sum: { amount: true } }),
-        prisma.transaction.aggregate({ where: { type: 'EXPIRY_VOID', status: 'APPROVED', createdAt: { gte: start, lte: end }, wallet: { companyId: id } }, _sum: { amount: true } }),
-        prisma.guestWallet.aggregate({ where: { companyId: id, status: 'ACTIVE', expiresAt: { gt: new Date() } }, _sum: { currentBalance: true } }),
-        prisma.guestWallet.count({ where: { companyId: id, createdAt: { gte: start, lte: end } } })
-      ]);
-      extras = { creditIssued: fmt(iss._sum.amount ?? 0), expiredOrVoided: fmt(voi._sum.amount ?? 0), unspentNow: fmt(live._sum.currentBalance ?? 0), passesIssued: passes };
+      entity = { name: c.name, sub: c.contact_email };
+      extras = { creditIssued: fmt(c.issued), expiredOrVoided: fmt(c.voided), unspentNow: fmt(c.unspent), passesIssued: Number(c.passes ?? 0) };
     } else {
-      const r = await prisma.restaurant.findUnique({ where: { id } });
+      const before = new Date(start.getTime() - 1);
+      const [r] = await prisma.$queryRaw<RestaurantSummary[]>(Prisma.sql`
+        SELECT
+          r.name,
+          r.code,
+          (
+            (SELECT COALESCE(SUM(CASE WHEN type = 'REVERSAL' THEN -amount ELSE amount END), 0)
+             FROM transactions WHERE restaurant_id = r.id AND status = 'APPROVED' AND type IN ('REDEMPTION', 'REVERSAL') AND created_at <= ${before})
+            -
+            (SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE restaurant_id = r.id AND created_at <= ${before})
+          ) AS opening,
+          (
+            (SELECT COALESCE(SUM(CASE WHEN type = 'REVERSAL' THEN -amount ELSE amount END), 0)
+             FROM transactions WHERE restaurant_id = r.id AND status = 'APPROVED' AND type IN ('REDEMPTION', 'REVERSAL') AND created_at <= ${end})
+            -
+            (SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE restaurant_id = r.id AND created_at <= ${end})
+          ) AS closing,
+          (
+            SELECT COALESCE(json_agg(json_build_object('id', s.id::text, 'number', s.number, 'at', s.created_at, 'amount', s.amount, 'note', s.note) ORDER BY s.created_at ASC), '[]'::json)
+            FROM settlements s
+            WHERE s.restaurant_id = r.id AND s.created_at >= ${start} AND s.created_at <= ${end}
+          ) AS payouts
+        FROM restaurants r
+        WHERE r.id = ${id}::uuid
+      `);
       if (!r) throw new Error('Restaurant not found');
+      const payouts = Array.isArray(r.payouts) ? r.payouts : [];
       entity = { name: r.name, sub: r.code ? `ID ${r.code}` : '' };
-      const [opening, closing, payouts] = await Promise.all([
-        restaurantOwedAt(id, new Date(start.getTime() - 1)), restaurantOwedAt(id, end),
-        prisma.settlement.findMany({ where: { restaurantId: id, createdAt: { gte: start, lte: end } }, orderBy: { createdAt: 'asc' } })
-      ]);
-      extras = { opening: fmt(opening), closing: fmt(closing), payouts: payouts.map((p) => ({ id: p.id, number: p.number, at: p.createdAt, amount: fmt(p.amount), note: p.note })), paidInPeriod: fmt(payouts.reduce((s, p) => s.plus(p.amount), D(0))) };
+      extras = {
+        opening: fmt(r.opening),
+        closing: fmt(r.closing),
+        payouts: payouts.map((p) => ({ id: p.id, number: p.number, at: p.at, amount: fmt(p.amount), note: p.note })),
+        paidInPeriod: fmt(payouts.reduce((s, p) => s.plus(p.amount), D(0)))
+      };
     }
 
     const lines = await statementLines(kind, id, start, end);

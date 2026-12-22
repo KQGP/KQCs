@@ -9,7 +9,23 @@ export async function GET(req: Request) {
   const g = await guard(['ADMIN', 'STAFF']); if (g.res) return g.res;
   try {
     const id = new URL(req.url).searchParams.get('id') ?? '';
-    const w = await prisma.guestWallet.findUnique({ where: { id }, include: { company: true, transactions: { orderBy: { createdAt: 'desc' }, take: 200, include: { restaurant: true, reversedBy: true } } } });
+    const w = await prisma.guestWallet.findUnique({
+      where: { id },
+      select: {
+        id: true, passToken: true, guestName: true, roomOrRef: true, currentBalance: true, initialBalance: true,
+        status: true, stopReason: true, phone: true, email: true, expiresAt: true,
+        company: { select: { name: true } },
+        transactions: {
+          orderBy: { createdAt: 'desc' },
+          take: 200,
+          select: {
+            id: true, createdAt: true, type: true, amount: true, status: true, declineReason: true, actor: true,
+            restaurant: { select: { name: true } },
+            reversedBy: { select: { createdAt: true, actor: true, declineReason: true } }
+          }
+        }
+      }
+    });
     if (!w) return NextResponse.json({ error: 'not found' }, { status: 404 });
     return NextResponse.json({
       url: `${appUrl()}/pass/${w.passToken}`,
