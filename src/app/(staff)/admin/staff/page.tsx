@@ -1,22 +1,23 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { KeyRound, Pencil, Plus, Power, Trash2 } from 'lucide-react';
+import { useMe } from '@/components/AppShell';
 import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, useUI } from '@/components/ui';
-import { api, useRefetchOnFocus } from '@/lib/client';
+import { api, getCached, useRefetchOnFocus } from '@/lib/client';
 
 type U = { id: string; username: string; name: string; role: 'ADMIN' | 'ACCOUNTANT' | 'STAFF'; active: boolean };
 
 export default function Staff() {
   const { t } = useLang();
   const { confirm, prompt, toast } = useUI();
-  const [us, setUs] = useState<U[] | null>(null);
+  const [us, setUs] = useState<U[] | null>(() => getCached<U[]>('/api/admin/staff'));
   const [form, setForm] = useState<{ id?: string; name: string; username: string; password: string; role: U['role'] } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [owner, setOwner] = useState(false);
+  const owner = !!useMe()?.owner;
   const load = useCallback(async () => { const r = await api('/api/admin/staff'); if (r.ok) setUs(r.data); }, []);
-  useEffect(() => { load(); api('/api/auth/me').then((r) => r.ok && setOwner(!!r.data.owner)); }, [load]);
+  useEffect(() => { load(); }, [load]);
   useRefetchOnFocus(load);
   const roleLabel = { ADMIN: t('Administrator', 'مدير'), ACCOUNTANT: t('Accountant', 'محاسب'), STAFF: t('Reception', 'استقبال') };
 

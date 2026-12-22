@@ -6,7 +6,7 @@ import { CheckCircle2, Eye, FilePlus2, Ban } from 'lucide-react';
 import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, Stat, useUI } from '@/components/ui';
-import { api, invNo, money, riyadhToday, useRefetchOnFocus } from '@/lib/client';
+import { api, getCached, invNo, money, riyadhToday, useRefetchOnFocus } from '@/lib/client';
 
 type I = { id: string; number: number; company: string; from: string; to: string; subtotal: string; vatPercent: string; vatAmount: string; total: string; status: 'ISSUED' | 'PAID' | 'VOID'; createdAt: string; paidAt: string | null };
 
@@ -14,13 +14,13 @@ export default function Invoices() {
   const { t, lang } = useLang();
   const { prompt, toast } = useUI();
   const router = useRouter();
-  const [rows, setRows] = useState<I[] | null>(null);
+  const [rows, setRows] = useState<I[] | null>(() => getCached<I[]>('/api/accounting/invoices'));
   const [tab, setTab] = useState<'ALL' | I['status']>('ALL');
-  const [cos, setCos] = useState<{ id: string; name: string }[]>([]);
+  const [cos, setCos] = useState<{ id: string; name: string }[]>(() => getCached('/api/companies?lite=1') ?? []);
   const [form, setForm] = useState<{ companyId: string; from: string; to: string; vat: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => { const r = await api('/api/accounting/invoices'); if (r.ok) setRows(r.data); }, []);
-  useEffect(() => { load(); api('/api/companies').then((r) => r.ok && setCos(r.data)); }, [load]);
+  useEffect(() => { load(); api('/api/companies?lite=1').then((r) => r.ok && setCos(r.data)); }, [load]);
   useRefetchOnFocus(load);
   const d = (s: string) => new Date(s).toLocaleDateString(lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB');
 

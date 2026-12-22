@@ -1,26 +1,74 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Search } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, RefreshCw, Search } from 'lucide-react';
 import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { DateRange } from '@/components/DateRange';
 import { Badge, PageHeader, Stat } from '@/components/ui';
-import { api, money, riyadhToday } from '@/lib/client';
+import { api, getCached, money, riyadhToday, setCached, useRefetchOnFocus } from '@/lib/client';
 
+type Opt = { id: string; name: string };
 type Row = { id: string; at: string; type: string; status: string; amount: string; guest: string; room: string; company: string; restaurant: string; actor: string; note: string; reversed: boolean };
-type Res = { rows: Row[]; count: number; page: number; pages: number; totals: { issued: number; consumed: number; reversed: number; voided: number } };
+type Res = { rows: Row[]; count: number; page: number; pages: number; totals: { issued: number; consumed: number; reversed: number; voided: number }; restaurants?: Opt[]; companies?: Opt[] };
 
 export default function Ledger() {
   const { t, lang } = useLang();
   const today = riyadhToday();
   const [f, setF] = useState({ from: today, to: today, type: 'ALL', status: 'ALL', restaurantId: '', companyId: '', q: '', page: 1 });
-  const [res, setRes] = useState<Res | null>(null);
-  const [rests, setRests] = useState<{ id: string; name: string }[]>([]);
-  const [cos, setCos] = useState<{ id: string; name: string }[]>([]);
-  useEffect(() => { api('/api/accounting/restaurants').then((r) => r.ok && setRests(r.data)); api('/api/companies').then((r) => r.ok && setCos(r.data)); }, []);
   const qs = (extra = '') => `from=${f.from}&to=${f.to}&type=${f.type}&status=${f.status}&restaurantId=${f.restaurantId}&companyId=${f.companyId}&q=${encodeURIComponent(f.q)}${extra}`;
-  const load = useCallback(async () => { const r = await api(`/api/accounting/ledger?${qs(`&page=${f.page}`)}`); if (r.ok) setRes(r.data); }, [f]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setRes(null); const h = setTimeout(load, f.q ? 300 : 0); return () => clearTimeout(h); }, [load, f.q]);
+  const reqUrl = `/api/accounting/ledger?${qs(`&page=${f.page}`)}`;
+  const [res, setRes] = useState<Res | null>(() => getCached<Res>(reqUrl));
+  const [rests, setRests] = useState<Opt[]>(() => getCached<Opt[]>('/api/accounting/restaurants?lite=1') ?? []);
+  const [cos, setCos] = useState<Opt[]>(() => getCached<Opt[]>('/api/companies?lite=1') ?? []);
+  const [err, setErr] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const loadedFiltersRef = useRef(rests.length > 0 && cos.length > 0);
+  const abortRef = useRef<AbortController | null>(null);
+  const firstRef = useRef(true);
+
+  const load = useCallback(async (url: string, withFilters: boolean) => {
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setErr(false);
+    setLoading(true);
+    try {
+      const fetchUrl = withFilters ? `${url}&filters=1` : url;
+      const r = await api<Res>(fetchUrl, { signal: ac.signal, noCache: withFilters });
+      if (ac.signal.aborted) return;
+      if (r.ok) {
+        const { restaurants, companies, ...pageData } = r.data;
+        setRes(pageData);
+        setCached(url, pageData);
+        if (restaurants) { setRests(restaurants); setCached('/api/accounting/restaurants?lite=1', restaurants); }
+        if (companies) { setCos(companies); setCached('/api/companies?lite=1', companies); }
+        if (restaurants || companies) loadedFiltersRef.current = true;
+      } else {
+        setErr(true);
+      }
+    } catch (e: any) {
+      if (e?.name === 'AbortError' || ac.signal.aborted) return;
+      setErr(true);
+    } finally {
+      if (!ac.signal.aborted) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const cached = getCached<Res>(reqUrl);
+    if (cached) setRes(cached);
+    const delay = !firstRef.current && f.q ? 250 : 0;
+    firstRef.current = false;
+    const withFilters = !loadedFiltersRef.current;
+    if (delay > 0) {
+      const h = setTimeout(() => { void load(reqUrl, withFilters); }, delay);
+      return () => clearTimeout(h);
+    }
+    void load(reqUrl, withFilters);
+    return () => abortRef.current?.abort();
+  }, [reqUrl, f.q, load]);
+
+  useRefetchOnFocus(() => { void load(reqUrl, false); });
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, page: 1, ...p }));
 
   const typeLabel = (x: string) => ({ ISSUANCE: t('Credit issued', 'رصيد مُصدر'), REDEMPTION: t('Purchase', 'عملية شراء'), REVERSAL: t('Cancellation', 'إلغاء'), EXPIRY_VOID: t('Expired / cancelled', 'منتهٍ / ملغى') } as Record<string, string>)[x] ?? x;
@@ -50,13 +98,19 @@ export default function Ledger() {
         <select className="input" aria-label="Company" value={f.companyId} onChange={(e) => set({ companyId: e.target.value })}><option value="">{t('All companies', 'كل الشركات')}</option>{cos.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         <div className="relative"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !ps-9" placeholder={t('Guest or room', 'الضيف أو الغرفة')} value={f.q} onChange={(e) => set({ q: e.target.value })} /></div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {err && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-bad/20 bg-bad/5 px-4 py-3 text-sm text-bad">
+          <span>{t('Could not load ledger data.', 'تعذر تحميل بيانات دفتر العمليات.')}</span>
+          <button type="button" className="btn-ghost btn-sm" onClick={() => void load(reqUrl, !loadedFiltersRef.current)}><RefreshCw size={14} />{t('Retry', 'إعادة المحاولة')}</button>
+        </div>
+      )}
+      <div className={`grid gap-3 sm:grid-cols-2 lg:grid-cols-4 transition-opacity ${loading && res ? 'opacity-70' : ''}`}>
         <Stat label={t('Credit issued', 'رصيد مُصدر')} value={res ? money(res.totals.issued) : null} unit="SAR" />
         <Stat label={t('Purchases (net)', 'المشتريات (صافي)')} value={res ? money(res.totals.consumed) : null} unit="SAR" tone="ok" />
         <Stat label={t('Cancelled purchases', 'مشتريات ملغاة')} value={res ? money(res.totals.reversed) : null} unit="SAR" />
         <Stat label={t('Expired / cancelled credit', 'رصيد منتهٍ / ملغى')} value={res ? money(res.totals.voided) : null} unit="SAR" />
       </div>
-      <div className="card !p-0">
+      <div className={`card !p-0 transition-opacity ${loading && res ? 'opacity-70' : ''}`}>
         <DataTable rows={res?.rows ?? null} cols={cols} rowKey={(r) => r.id} empty={t('No records match these filters.', 'لا توجد سجلات مطابقة.')} />
         <div className="flex items-center justify-between border-t border-ink/10 p-3 text-sm">
           <span className="text-ink/60">{res ? `${res.count} ${t('records', 'سجل')}` : '…'}</span>

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
-import { audit, guard } from '@/lib/auth';
+import { audit, guard, invalidateStaffCache } from '@/lib/auth';
 export const dynamic = 'force-dynamic';
 const ROLES = ['ADMIN', 'ACCOUNTANT', 'STAFF'] as const;
 type R = (typeof ROLES)[number];
@@ -59,6 +59,7 @@ export async function PATCH(req: Request) {
     }
     if (!actions.length) return NextResponse.json({ ok: true });
     await prisma.staffUser.update({ where: { id: cur.id }, data });
+    invalidateStaffCache(cur.id);
     for (const a of actions) await audit(g.s, a, `${cur.name} (${cur.username})`, a === 'staff.change_role' ? { to: data.role as string } : undefined);
     return NextResponse.json({ ok: true });
   } catch (e) { return fail(e); }
@@ -73,6 +74,7 @@ export async function DELETE(req: Request) {
     const u = await prisma.staffUser.findUnique({ where: { id: String(id) } });
     if (!u) throw new Error('User not found');
     await prisma.staffUser.delete({ where: { id: u.id } });
+    invalidateStaffCache(u.id);
     await audit(g.s, 'staff.delete', `${u.name} (${u.username}, ${u.role})`);
     return NextResponse.json({ ok: true });
   } catch (e) { return fail(e); }

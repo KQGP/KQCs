@@ -23,7 +23,16 @@ type CompanyRow = {
 
 export async function GET(req: Request) {
   const g = await guard(['ADMIN', 'ACCOUNTANT', 'STAFF']); if (g.res) return g.res;
-  const onlyActive = new URL(req.url).searchParams.get('active') === '1';
+  const sp = new URL(req.url).searchParams;
+  const onlyActive = sp.get('active') === '1';
+  if (sp.get('lite') === '1') {
+    const list = await prisma.company.findMany({
+      where: onlyActive ? { active: true } : undefined,
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, active: true, archivedAt: true }
+    });
+    return NextResponse.json(list.map((c) => ({ id: c.id, name: c.name, active: c.active, archived: !!c.archivedAt })));
+  }
   const whereSql = onlyActive ? Prisma.sql`WHERE c.active = TRUE` : Prisma.empty;
   const rows = await prisma.$queryRaw<CompanyRow[]>(Prisma.sql`
     SELECT

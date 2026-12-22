@@ -2,10 +2,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Archive, ArchiveRestore, Copy, KeyRound, Pencil, Plus, Power, Trash2 } from 'lucide-react';
 import { useArchive } from '@/components/useArchive';
+import { useMe } from '@/components/AppShell';
 import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, useUI } from '@/components/ui';
-import { api, money, useRefetchOnFocus } from '@/lib/client';
+import { api, getCached, money, useRefetchOnFocus } from '@/lib/client';
 
 type R = { id: string; code: string | null; name: string; kind: Kind; archived: boolean; active: boolean; payable: string; used: boolean };
 const KINDS = ['RESTAURANT', 'GROCERY', 'FUEL', 'OTHER'] as const;
@@ -16,15 +17,15 @@ const kindLabel = (k: Kind, t: (a: string, b: string) => string) => ({ RESTAURAN
 export default function Restaurants() {
   const { t } = useLang();
   const { confirm, prompt, toast } = useUI();
-  const [rs, setRs] = useState<R[] | null>(null);
+  const [rs, setRs] = useState<R[] | null>(() => getCached<R[]>('/api/admin/restaurants'));
   const [form, setForm] = useState<{ id?: string; name: string; code: string; pin: string; kind: Kind } | null>(null);
-  const [owner, setOwner] = useState(false);
+  const owner = !!useMe()?.owner;
   const [showArchived, setShowArchived] = useState(false);
   const [created, setCreated] = useState<{ name: string; code: string; pin: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => { const r = await api('/api/admin/restaurants'); if (r.ok) setRs(r.data); }, []);
   const arch = useArchive('merchant', load);
-  useEffect(() => { load(); api('/api/auth/me').then((r) => r.ok && setOwner(!!r.data.owner)); }, [load]);
+  useEffect(() => { load(); }, [load]);
   useRefetchOnFocus(load);
 
   async function save(e: React.FormEvent) {

@@ -8,7 +8,14 @@ export const dynamic = 'force-dynamic';
 export async function GET(_: Request, { params }: { params: { id: string } }) {
   const g = await guard(['ADMIN', 'ACCOUNTANT']); if (g.res) return g.res;
   try {
-    const i = await prisma.invoice.findUnique({ where: { id: params.id }, include: { company: true } });
+    const i = await prisma.invoice.findUnique({
+      where: { id: params.id },
+      select: {
+        id: true, number: true, periodFrom: true, periodTo: true, subtotal: true, vatPercent: true, vatAmount: true, total: true,
+        status: true, lines: true, note: true, issuedBy: true, createdAt: true, paidAt: true, paymentRef: true, voidedAt: true, voidReason: true,
+        company: { select: { name: true, contactEmail: true } }
+      }
+    });
     if (!i) return NextResponse.json({ error: 'not found' }, { status: 404 });
     return NextResponse.json({
       issuer: orgIssuer(),

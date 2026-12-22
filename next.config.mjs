@@ -1,2 +1,9 @@
 /** @type {import("next").NextConfig} */
-export default {};
+export default {
+  poweredByHeader: false,
+  compress: true,
+  experimental: {
+    optimizePackageImports: ['lucide-react']
+  }
+};
+

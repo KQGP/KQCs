@@ -1,20 +1,61 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import type { Prisma, Restaurant } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { prisma } from './db';
 import { verifyStaffSession, verifyCashierSession } from './tokens';
 
 export type Role = 'ADMIN' | 'ACCOUNTANT' | 'STAFF';
 export type Session = { uid: string; name: string; role: Role };
+export type CashierMerchant = { id: string; name: string; active: boolean; sessionVersion: number; payableBalance: Prisma.Decimal };
 
-/** Current staff member. Re-checks the database so disabling an account or changing a role takes effect immediately. */
+type CacheEntry<T> = { value: T | null; exp: number };
+const STAFF_TTL_MS = 30_000;
+const CASHIER_TTL_MS = 15_000;
+const g = globalThis as unknown as {
+  __kqcsStaffCache?: Map<string, CacheEntry<Session>>;
+  __kqcsCashierCache?: Map<string, CacheEntry<CashierMerchant>>;
+};
+const staffCache = (g.__kqcsStaffCache ??= new Map());
+const cashierCache = (g.__kqcsCashierCache ??= new Map());
+
+/** Call after disabling/updating a staff account or changing its password so changes take effect immediately. */
+export function invalidateStaffCache(uid?: string) {
+  if (uid) staffCache.delete(uid);
+  else staffCache.clear();
+}
+
+/** Call after disabling a merchant or resetting its password/sessionVersion. */
+export function invalidateCashierCache(rid?: string) {
+  if (rid) cashierCache.delete(rid);
+  else cashierCache.clear();
+}
+
+function getCached<T>(map: Map<string, CacheEntry<T>>, key: string): { hit: true; value: T | null } | { hit: false } {
+  const e = map.get(key);
+  if (!e) return { hit: false };
+  if (Date.now() > e.exp) { map.delete(key); return { hit: false }; }
+  return { hit: true, value: e.value };
+}
+
+function setCached<T>(map: Map<string, CacheEntry<T>>, key: string, value: T | null, ttlMs: number) {
+  if (map.size > 500) map.clear(); // bound memory on long-lived warm containers
+  map.set(key, { value, exp: Date.now() + ttlMs });
+}
+
+/** Current staff member. Cached briefly in memory to cut one DB round-trip from every API request. */
 export async function getSession(): Promise<Session | null> {
   const s = await verifyStaffSession(cookies().get('staff')?.value);
   if (!s) return null;
   if (s.uid === 'owner') return { uid: 'owner', name: 'Owner', role: 'ADMIN' };
-  const u = await prisma.staffUser.findUnique({ where: { id: s.uid } });
-  if (!u || !u.active) return null;
-  return { uid: u.id, name: u.name, role: u.role };
+  const c = getCached(staffCache, s.uid);
+  if (c.hit) return c.value;
+  const u = await prisma.staffUser.findUnique({
+    where: { id: s.uid },
+    select: { id: true, name: true, role: true, active: true }
+  });
+  const val = u && u.active ? { uid: u.id, name: u.name, role: u.role } : null;
+  setCached(staffCache, s.uid, val, STAFF_TTL_MS);
+  return val;
 }
 
 export async function guard(roles: Role[]): Promise<{ s: Session; res?: undefined } | { res: NextResponse; s?: undefined }> {
@@ -24,11 +65,21 @@ export async function guard(roles: Role[]): Promise<{ s: Session; res?: undefine
   return { s };
 }
 
-export async function cashierGuard(): Promise<{ r: Restaurant; res?: undefined } | { res: NextResponse; r?: undefined }> {
+export async function cashierGuard(): Promise<{ r: CashierMerchant; res?: undefined } | { res: NextResponse; r?: undefined }> {
   const c = await verifyCashierSession(cookies().get('cashier')?.value);
   const bad = (m: string) => ({ res: NextResponse.json({ error: m }, { status: 401 }) });
   if (!c) return bad('Not signed in');
-  const r = await prisma.restaurant.findUnique({ where: { id: c.rid } });
+  const cached = getCached(cashierCache, c.rid);
+  let r: CashierMerchant | null;
+  if (cached.hit) {
+    r = cached.value;
+  } else {
+    r = await prisma.restaurant.findUnique({
+      where: { id: c.rid },
+      select: { id: true, name: true, active: true, sessionVersion: true, payableBalance: true }
+    });
+    setCached(cashierCache, c.rid, r, CASHIER_TTL_MS);
+  }
   if (!r || !r.active || r.sessionVersion !== c.sv) return bad('Signed out. Please sign in again.');
   return { r };
 }

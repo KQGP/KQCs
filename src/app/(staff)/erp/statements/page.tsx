@@ -7,7 +7,7 @@ import { DateRange } from '@/components/DateRange';
 import { Letterhead, Meta, type Issuer } from '@/components/Doc';
 import { DataTable, type Col } from '@/components/DataTable';
 import { BusyButton, Field, Modal, PageHeader, Skeleton, useUI } from '@/components/ui';
-import { api, money, payNo, riyadhToday } from '@/lib/client';
+import { api, getCached, money, payNo, riyadhToday } from '@/lib/client';
 
 type Line = { id: string; at: string; guest: string; room: string; restaurant: string; kind: string; amount: string };
 type St = { kind: 'company' | 'restaurant'; entity: { name: string; sub: string }; from: string; to: string; issuer: Issuer; lines: Line[]; total: string; meals: number; extras: any };
@@ -20,19 +20,31 @@ export default function Statements() {
   const [kind, setKind] = useState<'company' | 'restaurant'>('company');
   const [id, setId] = useState('');
   const [range, setRange] = useState({ from: `${today.slice(0, 8)}01`, to: today });
-  const [opts, setOpts] = useState<{ id: string; name: string }[] | null>(null);
+  const optsUrl = kind === 'company' ? '/api/companies?lite=1' : '/api/accounting/restaurants?lite=1';
+  const [opts, setOpts] = useState<{ id: string; name: string }[] | null>(() => getCached(optsUrl));
   const [st, setSt] = useState<St | null>(null);
   const [loading, setLoading] = useState(false);
   const [inv, setInv] = useState<{ vat: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { setOpts(null); setId(''); setSt(null); api(kind === 'company' ? '/api/companies' : '/api/accounting/restaurants').then((r) => r.ok && setOpts(r.data)); }, [kind]);
+  useEffect(() => {
+    setOpts(getCached(optsUrl));
+    setId('');
+    setSt(null);
+    api(optsUrl).then((r) => r.ok && setOpts(r.data));
+  }, [optsUrl]);
   const qs = `kind=${kind}&id=${id}&from=${range.from}&to=${range.to}`;
   useEffect(() => {
     if (!id) return setSt(null);
-    let live = true; setLoading(true);
-    api(`/api/accounting/statement?${qs}`).then((r) => { if (!live) return; setLoading(false); if (r.ok) setSt(r.data); else toast(r.data.error, 'bad'); });
-    return () => { live = false; };
+    const ac = new AbortController();
+    const url = `/api/accounting/statement?${qs}`;
+    const cached = getCached<St>(url);
+    if (cached) setSt(cached);
+    setLoading(!cached);
+    api<St>(url, { signal: ac.signal })
+      .then((r) => { if (ac.signal.aborted) return; setLoading(false); if (r.ok) setSt(r.data); else toast((r.data as any).error, 'bad'); })
+      .catch(() => { if (!ac.signal.aborted) setLoading(false); });
+    return () => ac.abort();
   }, [qs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function createInvoice(e: React.FormEvent) {

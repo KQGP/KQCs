@@ -4,10 +4,11 @@ import QRCode from 'qrcode';
 import { CalendarPlus, PauseCircle, PlayCircle, Plus, RefreshCw, Search, XCircle } from 'lucide-react';
 import SendPanel from '@/components/SendPanel';
 import { useDevice } from '@/lib/device';
+import { useMe } from '@/components/AppShell';
 import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, Stat, useUI } from '@/components/ui';
-import { api, money, useRefetchOnFocus } from '@/lib/client';
+import { api, getCached, money, useRefetchOnFocus } from '@/lib/client';
 
 type Co = { id: string; name: string };
 type W = { id: string; guestName: string; roomOrRef: string; company: string; balance: string; initial: string; status: string; stopReason: string | null; phone: string | null; email: string | null; expiresAt: string };
@@ -22,27 +23,30 @@ export default function Hotel() {
   const { t, lang } = useLang();
   const { confirm, prompt, toast } = useUI();
   const dev = useDevice();
+  const me = useMe();
   const loc = lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB';
   const dt = (d: string) => new Date(d).toLocaleString(loc, { dateStyle: 'medium', timeStyle: 'short' });
-  const [companies, setCompanies] = useState<Co[] | null>(null);
-  const [list, setList] = useState<{ wallets: W[]; totals: { company: string; passes: number; balance: string }[] } | null>(null);
+  const [companies, setCompanies] = useState<Co[] | null>(() => getCached<Co[]>('/api/companies?active=1&lite=1'));
   const [view, setView] = useState<'active' | 'all'>('active');
+  const listUrl = `/api/passes/list?status=${view}`;
+  const [list, setList] = useState<{ wallets: W[]; totals: { company: string; passes: number; balance: string }[] } | null>(() => getCached(listUrl));
   const [q, setQ] = useState('');
   const [f, setF] = useState({ companyId: '', guestName: '', roomOrRef: '', phone: '', email: '', ...DEFAULTS });
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState<{ room: string; id: string; token: string; url: string; qr: string; guest: string; balance: string; expiresAt: string; phone: string | null; email: string | null } | null>(null);
-  const [me, setMe] = useState<{ org: string; emailEnabled: boolean } | null>(null);
   const [sel, setSel] = useState<Detail | null>(null);
   const [opening, setOpening] = useState(false);
   const [selQr, setSelQr] = useState('');
 
-  const load = useCallback(async () => { const r = await api(`/api/passes/list?status=${view}`); if (r.ok) setList(r.data); }, [view]);
-  useEffect(() => { api('/api/companies?active=1').then((r) => r.ok && setCompanies(r.data)); api('/api/auth/me').then((r) => r.ok && setMe(r.data)); }, []);
+  const load = useCallback(async () => { const r = await api(listUrl); if (r.ok) setList(r.data); }, [listUrl]);
+  useEffect(() => { api('/api/companies?active=1&lite=1').then((r) => r.ok && setCompanies(r.data)); }, []);
   useEffect(() => {
+    const cached = getCached<{ wallets: W[]; totals: { company: string; passes: number; balance: string }[] }>(listUrl);
+    if (cached) setList(cached);
     load();
     const i = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 20000);
     return () => clearInterval(i);
-  }, [load]);
+  }, [listUrl, load]);
   useRefetchOnFocus(load);
 
   // Sync the card display & NFC tag with the exact barcode shown on screen, and clear when closed or leaving the page.

@@ -8,6 +8,7 @@ export const dynamic = 'force-dynamic';
 const PAGE = 50;
 const TYPES = ['ISSUANCE', 'REDEMPTION', 'REVERSAL', 'EXPIRY_VOID'];
 const csvCell = (v: unknown) => { const s = v instanceof Date ? v.toISOString() : String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
 type LedgerQueryRow = {
   count: number;
@@ -29,6 +30,8 @@ type LedgerQueryRow = {
     note: string;
     reversed: boolean;
   }[];
+  restaurants?: { id: string; name: string }[];
+  companies?: { id: string; name: string }[];
 };
 
 export async function GET(req: Request) {
@@ -37,17 +40,18 @@ export async function GET(req: Request) {
   const { start, end, from, to } = parseRange(u.get('from'), u.get('to'));
   const type = u.get('type') ?? 'ALL', status = u.get('status') ?? 'ALL', restaurantId = u.get('restaurantId') ?? '', companyId = u.get('companyId') ?? '', q = (u.get('q') ?? '').trim();
   const page = Math.max(1, Number(u.get('page')) || 1);
+  const wantFilters = u.get('filters') === '1';
 
   if (u.get('format') === 'csv') {
     const walletFilter: Prisma.GuestWalletWhereInput = {
-      ...(companyId ? { companyId } : {}),
+      ...(companyId && isUuid(companyId) ? { companyId } : {}),
       ...(q ? { OR: [{ guestName: { contains: q, mode: 'insensitive' } }, { roomOrRef: { contains: q, mode: 'insensitive' } }] } : {})
     };
     const where: Prisma.TransactionWhereInput = {
       createdAt: { gte: start, lte: end },
       ...(TYPES.includes(type) ? { type: type as TxType } : {}),
       ...(status === 'APPROVED' || status === 'DECLINED' ? { status: status as TxStatus } : {}),
-      ...(restaurantId ? { restaurantId } : {}),
+      ...(restaurantId && isUuid(restaurantId) ? { restaurantId } : {}),
       ...(Object.keys(walletFilter).length ? { wallet: walletFilter } : {})
     };
     const raw = await prisma.transaction.findMany({
@@ -67,10 +71,11 @@ export async function GET(req: Request) {
   }
 
   const conds: Prisma.Sql[] = [Prisma.sql`t.created_at >= ${start}`, Prisma.sql`t.created_at <= ${end}`];
-  const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
-  if (TYPES.includes(type)) conds.push(Prisma.sql`t.type::text = ${type}`);
-  if (status === 'APPROVED' || status === 'DECLINED') conds.push(Prisma.sql`t.status::text = ${status}`);
+  if (TYPES.includes(type)) conds.push(Prisma.sql`t.type = ${type}::"TxType"`);
+  if (status === 'APPROVED' || status === 'DECLINED') conds.push(Prisma.sql`t.status = ${status}::"TxStatus"`);
   if (restaurantId && isUuid(restaurantId)) conds.push(Prisma.sql`t.restaurant_id = ${restaurantId}::uuid`);
+
+  const needsWalletJoin = Boolean((companyId && isUuid(companyId)) || q);
   if (companyId && isUuid(companyId)) conds.push(Prisma.sql`w.company_id = ${companyId}::uuid`);
   if (q) {
     const like = `%${q}%`;
@@ -79,54 +84,51 @@ export async function GET(req: Request) {
   const whereSql = Prisma.join(conds, ' AND ');
   const offset = (page - 1) * PAGE;
 
+  // Skip joining guest_wallets during the aggregate scan when no company/search filter is active.
+  const fromTotals = needsWalletJoin
+    ? Prisma.sql`transactions t JOIN guest_wallets w ON w.id = t.wallet_id`
+    : Prisma.sql`transactions t`;
+
+  const filtersSql = wantFilters
+    ? Prisma.sql`,
+      (SELECT COALESCE(json_agg(r ORDER BY r.name ASC), '[]'::json) FROM (SELECT id::text AS id, name FROM restaurants) r) AS restaurants,
+      (SELECT COALESCE(json_agg(c ORDER BY c.name ASC), '[]'::json) FROM (SELECT id::text AS id, name FROM companies) c) AS companies`
+    : Prisma.empty;
+
   const [res] = await prisma.$queryRaw<LedgerQueryRow[]>(Prisma.sql`
-    WITH filtered AS (
-      SELECT
-        t.id,
-        t.created_at,
-        t.type,
-        t.status,
-        t.amount,
-        t.actor,
-        t.decline_reason,
-        t.restaurant_id,
-        w.guest_name,
-        w.room_or_ref,
-        w.company_id
-      FROM transactions t
-      JOIN guest_wallets w ON w.id = t.wallet_id
-      WHERE ${whereSql}
-    ),
-    totals AS (
+    WITH totals AS (
       SELECT
         COUNT(*)::int AS count,
-        COALESCE(SUM(amount) FILTER (WHERE status = 'APPROVED' AND type = 'ISSUANCE'), 0) AS issued,
-        COALESCE(SUM(amount) FILTER (WHERE status = 'APPROVED' AND type = 'REDEMPTION'), 0) AS gross,
-        COALESCE(SUM(amount) FILTER (WHERE status = 'APPROVED' AND type = 'REVERSAL'), 0) AS reversed,
-        COALESCE(SUM(amount) FILTER (WHERE status = 'APPROVED' AND type = 'EXPIRY_VOID'), 0) AS voided
-      FROM filtered
+        COALESCE(SUM(t.amount) FILTER (WHERE t.status = 'APPROVED' AND t.type = 'ISSUANCE'), 0) AS issued,
+        COALESCE(SUM(t.amount) FILTER (WHERE t.status = 'APPROVED' AND t.type = 'REDEMPTION'), 0) AS gross,
+        COALESCE(SUM(t.amount) FILTER (WHERE t.status = 'APPROVED' AND t.type = 'REVERSAL'), 0) AS reversed,
+        COALESCE(SUM(t.amount) FILTER (WHERE t.status = 'APPROVED' AND t.type = 'EXPIRY_VOID'), 0) AS voided
+      FROM ${fromTotals}
+      WHERE ${whereSql}
     ),
     paged AS (
       SELECT COALESCE(json_agg(x ORDER BY x.at DESC, x.id DESC), '[]'::json) AS rows
       FROM (
         SELECT
-          f.id::text AS id,
-          f.created_at AS at,
-          f.type::text AS type,
-          f.status::text AS status,
-          f.amount,
-          f.guest_name AS guest,
-          f.room_or_ref AS room,
+          t.id::text AS id,
+          t.created_at AS at,
+          t.type::text AS type,
+          t.status::text AS status,
+          t.amount,
+          w.guest_name AS guest,
+          w.room_or_ref AS room,
           c.name AS company,
           COALESCE(r.name, '') AS restaurant,
-          COALESCE(f.actor, '') AS actor,
-          COALESCE(f.decline_reason, '') AS note,
+          COALESCE(t.actor, '') AS actor,
+          COALESCE(t.decline_reason, '') AS note,
           (rv.id IS NOT NULL) AS reversed
-        FROM filtered f
-        JOIN companies c ON c.id = f.company_id
-        LEFT JOIN restaurants r ON r.id = f.restaurant_id
-        LEFT JOIN transactions rv ON rv.reverses_id = f.id
-        ORDER BY f.created_at DESC, f.id DESC
+        FROM transactions t
+        JOIN guest_wallets w ON w.id = t.wallet_id
+        JOIN companies c ON c.id = w.company_id
+        LEFT JOIN restaurants r ON r.id = t.restaurant_id
+        LEFT JOIN transactions rv ON rv.reverses_id = t.id
+        WHERE ${whereSql}
+        ORDER BY t.created_at DESC, t.id DESC
         LIMIT ${PAGE} OFFSET ${offset}
       ) x
     )
@@ -137,6 +139,7 @@ export async function GET(req: Request) {
       totals.reversed,
       totals.voided,
       paged.rows
+      ${filtersSql}
     FROM totals, paged
   `);
 
@@ -152,6 +155,7 @@ export async function GET(req: Request) {
       consumed: Number(res?.consumed ?? 0),
       reversed: Number(res?.reversed ?? 0),
       voided: Number(res?.voided ?? 0)
-    }
+    },
+    ...(wantFilters ? { restaurants: res?.restaurants ?? [], companies: res?.companies ?? [] } : {})
   });
 }

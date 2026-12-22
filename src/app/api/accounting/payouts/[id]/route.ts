@@ -8,7 +8,13 @@ export const dynamic = 'force-dynamic';
 export async function GET(_: Request, { params }: { params: { id: string } }) {
   const g = await guard(['ADMIN', 'ACCOUNTANT']); if (g.res) return g.res;
   try {
-    const s = await prisma.settlement.findUnique({ where: { id: params.id }, include: { restaurant: true } });
+    const s = await prisma.settlement.findUnique({
+      where: { id: params.id },
+      select: {
+        number: true, createdAt: true, amount: true, note: true, createdBy: true,
+        restaurant: { select: { name: true, code: true } }
+      }
+    });
     if (!s) return NextResponse.json({ error: 'not found' }, { status: 404 });
     return NextResponse.json({
       issuer: orgIssuer(),

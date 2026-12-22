@@ -6,7 +6,7 @@ import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { DateRange } from '@/components/DateRange';
 import { Badge, BusyButton, Field, Modal, PageHeader, Stat, useUI } from '@/components/ui';
-import { api, money, payNo, riyadhToday, useRefetchOnFocus } from '@/lib/client';
+import { api, getCached, money, payNo, riyadhToday, useRefetchOnFocus } from '@/lib/client';
 
 type R = { id: string; code: string | null; name: string; active: boolean; archived: boolean; payable: string; settlements: { id: string; number: number; at: string; amount: string; note: string | null }[] };
 type P = { id: string; number: number; at: string; restaurant: string; amount: string; note: string | null; by: string | null };
@@ -16,17 +16,23 @@ export default function Payouts() {
   const { toast } = useUI();
   const loc = lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB';
   const today = riyadhToday();
-  const [rs, setRs] = useState<R[] | null>(null);
-  const [hist, setHist] = useState<{ total: string; rows: P[] } | null>(null);
+  const [rs, setRs] = useState<R[] | null>(() => getCached<R[]>('/api/accounting/restaurants'));
   const [range, setRange] = useState({ from: `${today.slice(0, 8)}01`, to: today });
   const [restaurantId, setRestaurantId] = useState('');
+  const histUrl = `/api/accounting/payouts?from=${range.from}&to=${range.to}&restaurantId=${restaurantId}`;
+  const [hist, setHist] = useState<{ total: string; rows: P[] } | null>(() => getCached(histUrl));
   const [pay, setPay] = useState<{ r: R; amount: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const loadBalances = useCallback(async () => { const r = await api('/api/accounting/restaurants'); if (r.ok) setRs(r.data); }, []);
-  const loadHist = useCallback(async () => { const r = await api(`/api/accounting/payouts?from=${range.from}&to=${range.to}&restaurantId=${restaurantId}`); if (r.ok) setHist(r.data); }, [range, restaurantId]);
+  const loadHist = useCallback(async () => {
+    const cached = getCached<{ total: string; rows: P[] }>(histUrl);
+    if (cached) setHist(cached);
+    const r = await api(histUrl);
+    if (r.ok) setHist(r.data);
+  }, [histUrl]);
   useEffect(() => { loadBalances(); }, [loadBalances]);
-  useEffect(() => { setHist(null); loadHist(); }, [loadHist]);
+  useEffect(() => { void loadHist(); }, [loadHist]);
   useRefetchOnFocus(() => { loadBalances(); loadHist(); });
 
   async function submit(e: React.FormEvent) {

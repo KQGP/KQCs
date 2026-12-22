@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
-import { audit, guard } from '@/lib/auth';
+import { audit, guard, invalidateStaffCache } from '@/lib/auth';
 
 export async function POST(req: Request) {
   const g = await guard(['ADMIN', 'ACCOUNTANT', 'STAFF']); if (g.res) return g.res;
@@ -11,6 +11,7 @@ export async function POST(req: Request) {
   const u = await prisma.staffUser.findUnique({ where: { id: g.s.uid } });
   if (!u || !(await bcrypt.compare(String(current ?? ''), u.passwordHash))) return NextResponse.json({ error: 'Current password is wrong' }, { status: 400 });
   await prisma.staffUser.update({ where: { id: u.id }, data: { passwordHash: await bcrypt.hash(String(next), 10) } });
+  invalidateStaffCache(u.id);
   await audit(g.s, 'staff.change_own_password', u.username);
   return NextResponse.json({ ok: true });
 }

@@ -1,18 +1,38 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, PageHeader } from '@/components/ui';
-import { api } from '@/lib/client';
+import { api, getCached } from '@/lib/client';
 
 type L = { id: string; at: string; actor: string; role: string; action: string; target: string | null; details: Record<string, unknown> | null };
 
 export default function Audit() {
   const { t, lang } = useLang();
-  const [rows, setRows] = useState<L[] | null>(null);
   const [q, setQ] = useState('');
-  useEffect(() => { setRows(null); const h = setTimeout(async () => { const r = await api(`/api/admin/audit?q=${encodeURIComponent(q)}`); if (r.ok) setRows(r.data); }, 250); return () => clearTimeout(h); }, [q]);
+  const url = `/api/admin/audit?q=${encodeURIComponent(q)}`;
+  const [rows, setRows] = useState<L[] | null>(() => getCached<L[]>(url));
+  const firstRef = useRef(true);
+  useEffect(() => {
+    const cached = getCached<L[]>(url);
+    if (cached) setRows(cached);
+    const ac = new AbortController();
+    const run = async () => {
+      try {
+        const r = await api<L[]>(url, { signal: ac.signal });
+        if (!ac.signal.aborted && r.ok) setRows(r.data);
+      } catch { /* aborted */ }
+    };
+    const delay = firstRef.current || !q ? 0 : 250;
+    firstRef.current = false;
+    if (delay > 0) {
+      const h = setTimeout(() => { void run(); }, delay);
+      return () => { clearTimeout(h); ac.abort(); };
+    }
+    void run();
+    return () => ac.abort();
+  }, [url, q]);
   const tone = (a: string) => (/cancel|stop|disable|delete|reverse|void/.test(a) ? 'bad' : /settlement|topup|issue|paid|resume|enable/.test(a) ? 'ok' : 'muted') as 'bad' | 'ok' | 'muted';
   const cols: Col<L>[] = [
     { header: t('When', 'الوقت'), cell: (r) => <span className="whitespace-nowrap text-ink/70">{new Date(r.at).toLocaleString(lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span> },

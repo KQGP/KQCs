@@ -4,7 +4,7 @@ import { RefreshCw } from 'lucide-react';
 import { useLang } from '@/components/Lang';
 import { DateRange } from '@/components/DateRange';
 import { PageHeader, Skeleton, Stat } from '@/components/ui';
-import { api, money, riyadhToday, useRefetchOnFocus } from '@/lib/client';
+import { api, getCached, money, riyadhToday, useRefetchOnFocus } from '@/lib/client';
 
 type O = {
   passesIssued: number; issued: number; consumed: number; meals: number; reversed: number; voided: number;
@@ -43,18 +43,21 @@ export default function Overview() {
   const { t } = useLang();
   const today = riyadhToday();
   const [range, setRange] = useState({ from: `${today.slice(0, 8)}01`, to: today });
-  const [o, setO] = useState<O | null>(null);
+  const url = `/api/accounting/overview?from=${range.from}&to=${range.to}`;
+  const [o, setO] = useState<O | null>(() => getCached<O>(url));
   const [err, setErr] = useState<'load' | 'network' | string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const load = useCallback(async (clear = false) => {
+  const load = useCallback(async (showSkeleton = false) => {
     abortRef.current?.abort();
     const ac = new AbortController();
     abortRef.current = ac;
-    if (clear) setO(null);
+    const cached = getCached<O>(url);
+    if (cached) setO(cached);
+    else if (showSkeleton) setO(null);
     setErr(null);
     try {
-      const r = await api<O & { error?: string }>(`/api/accounting/overview?from=${range.from}&to=${range.to}`, { signal: ac.signal });
+      const r = await api<O & { error?: string }>(url, { signal: ac.signal });
       if (ac.signal.aborted) return;
       if (r.ok) setO(r.data);
       else setErr(r.data?.error ?? 'load');
@@ -62,7 +65,7 @@ export default function Overview() {
       if (e?.name === 'AbortError' || ac.signal.aborted) return;
       setErr('network');
     }
-  }, [range]);
+  }, [url]);
 
   useEffect(() => {
     void load(true);

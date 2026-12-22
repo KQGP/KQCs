@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { prisma } from './db';
 import { D, fmt } from './money';
 import { signPassToken, verifyPassToken } from './tokens';
+import { invalidateCashierCache } from './auth';
 import { syncWallets } from './wallet-sync';
 
 const TX = { maxWait: 10_000, timeout: 20_000 }; // roomy limits: the pooler adds latency to every statement
@@ -59,7 +60,10 @@ export async function redeem(p: { token: string; amount: string; idempotencyKey:
     return { status: 'APPROVED', amount: fmt(amt), balanceAfter: fmt(after), guestName: w.guest_name, txId: t.id, walletId: w.id };
   }, TX);
 
-  if (res.status === 'APPROVED' && !res.replay && res.walletId) syncWallets([res.walletId]); // new balance on the guest's Google Wallet pass
+  if (res.status === 'APPROVED' && !res.replay && res.walletId) {
+    invalidateCashierCache(p.restaurantId);
+    syncWallets([res.walletId]); // new balance on the guest's Google Wallet pass
+  }
   return res;
 }
 
@@ -89,8 +93,9 @@ export async function reverseTransaction(p: { txId: string; actor: string; resta
         balanceAfter: newBal, status: 'APPROVED', declineReason: live ? null : 'Guest credit not restored: pass is no longer active', actor: p.actor, reversesId: orig.id
       }
     });
-    return { restored: live, walletId: orig.walletId };
+    return { restored: live, walletId: orig.walletId, restaurantId: orig.restaurantId };
   }, TX);
+  invalidateCashierCache(out.restaurantId);
   syncWallets([out.walletId]);
   return { restored: out.restored };
 }

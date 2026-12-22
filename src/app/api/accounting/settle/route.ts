@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { D, fmt } from '@/lib/money';
-import { audit, guard } from '@/lib/auth';
+import { audit, guard, invalidateCashierCache } from '@/lib/auth';
 
 /** Record a payout to a restaurant: reduces the amount the hotel owes it. */
 export async function POST(req: Request) {
@@ -19,6 +19,7 @@ export async function POST(req: Request) {
       const st = await tx.settlement.create({ data: { restaurantId: String(restaurantId), amount: amt, note: note ? String(note).slice(0, 200) : null, createdBy: g.s.name } });
       return { left: bal.minus(amt), name: rows[0].name, id: st.id, number: st.number };
     }, { maxWait: 10_000, timeout: 20_000 });
+    invalidateCashierCache(String(restaurantId));
     await audit(g.s, 'settlement.create', out.name, { number: out.number, amount: amt.toFixed(2), note: note ? String(note).slice(0, 200) : null });
     return NextResponse.json({ payable: fmt(out.left), id: out.id, number: out.number });
   } catch (e: any) {

@@ -56,65 +56,63 @@ export async function GET(req: Request) {
 
   const baseConds: Prisma.Sql[] = [
     Prisma.sql`t.restaurant_id = ${g.r.id}::uuid`,
-    Prisma.sql`t.type = 'REDEMPTION'`,
+    Prisma.sql`t.type = 'REDEMPTION'::"TxType"`,
     Prisma.sql`t.created_at >= ${start}`,
     Prisma.sql`t.created_at <= ${end}`
   ];
+  const needsWalletInBase = Boolean(q);
   if (q) {
     const like = `%${q}%`;
     baseConds.push(Prisma.sql`(w.guest_name ILIKE ${like} OR w.room_or_ref ILIKE ${like})`);
   }
   const baseWhere = Prisma.join(baseConds, ' AND ');
+  const fromBase = needsWalletInBase
+    ? Prisma.sql`transactions t JOIN guest_wallets w ON w.id = t.wallet_id`
+    : Prisma.sql`transactions t`;
   const statusCond = status === 'APPROVED'
-    ? Prisma.sql`status = 'Paid'`
+    ? Prisma.sql`t.status = 'APPROVED'::"TxStatus" AND rv.id IS NULL`
     : status === 'UNDONE'
-      ? Prisma.sql`status = 'Undone'`
+      ? Prisma.sql`t.status = 'APPROVED'::"TxStatus" AND rv.id IS NOT NULL`
       : status === 'DECLINED'
-        ? Prisma.sql`status = 'Declined'`
+        ? Prisma.sql`t.status = 'DECLINED'::"TxStatus"`
         : Prisma.sql`TRUE`;
   const offset = (page - 1) * PAGE;
 
+  // Aggregate totals without joining guest_wallets unless a search query is active.
   const [res] = await prisma.$queryRaw<HistRow[]>(Prisma.sql`
-    WITH base AS (
+    WITH totals AS (
       SELECT
-        t.id,
-        t.created_at,
-        w.guest_name,
-        w.room_or_ref,
-        t.amount,
-        CASE WHEN t.status = 'DECLINED' THEN 'Declined' WHEN rv.id IS NOT NULL THEN 'Undone' ELSE 'Paid' END AS status,
-        t.decline_reason,
-        rv.created_at AS undone_at
-      FROM transactions t
-      JOIN guest_wallets w ON w.id = t.wallet_id
+        (COUNT(*) FILTER (WHERE t.status = 'APPROVED' AND rv.id IS NULL))::int AS meals,
+        COALESCE(SUM(t.amount) FILTER (WHERE t.status = 'APPROVED' AND rv.id IS NULL), 0) AS amount,
+        (COUNT(*) FILTER (WHERE t.status = 'APPROVED' AND rv.id IS NOT NULL))::int AS undone,
+        (COUNT(*) FILTER (WHERE t.status = 'DECLINED'))::int AS declined,
+        (COUNT(*) FILTER (WHERE ${statusCond}))::int AS count
+      FROM ${fromBase}
       LEFT JOIN transactions rv ON rv.reverses_id = t.id
       WHERE ${baseWhere}
-    ),
-    totals AS (
-      SELECT
-        (COUNT(*) FILTER (WHERE status = 'Paid'))::int AS meals,
-        COALESCE(SUM(amount) FILTER (WHERE status = 'Paid'), 0) AS amount,
-        (COUNT(*) FILTER (WHERE status = 'Undone'))::int AS undone,
-        (COUNT(*) FILTER (WHERE status = 'Declined'))::int AS declined
-      FROM base
-    ),
-    filtered AS (
-      SELECT * FROM base WHERE ${statusCond}
-    ),
-    cnt AS (
-      SELECT COUNT(*)::int AS count FROM filtered
     ),
     paged AS (
       SELECT COALESCE(json_agg(x ORDER BY x.at DESC, x.id DESC), '[]'::json) AS rows
       FROM (
-        SELECT id::text AS id, created_at AS at, guest_name AS guest, room_or_ref AS room, amount, status, decline_reason AS reason, undone_at AS "undoneAt"
-        FROM filtered
-        ORDER BY created_at DESC, id DESC
+        SELECT
+          t.id::text AS id,
+          t.created_at AS at,
+          w.guest_name AS guest,
+          w.room_or_ref AS room,
+          t.amount,
+          CASE WHEN t.status = 'DECLINED' THEN 'Declined' WHEN rv.id IS NOT NULL THEN 'Undone' ELSE 'Paid' END AS status,
+          t.decline_reason AS reason,
+          rv.created_at AS "undoneAt"
+        FROM transactions t
+        JOIN guest_wallets w ON w.id = t.wallet_id
+        LEFT JOIN transactions rv ON rv.reverses_id = t.id
+        WHERE ${baseWhere} AND ${statusCond}
+        ORDER BY t.created_at DESC, t.id DESC
         LIMIT ${PAGE} OFFSET ${offset}
       ) x
     )
-    SELECT totals.meals, totals.amount, totals.undone, totals.declined, cnt.count, paged.rows
-    FROM totals, cnt, paged
+    SELECT totals.meals, totals.amount, totals.undone, totals.declined, totals.count, paged.rows
+    FROM totals, paged
   `);
 
   const count = Number(res?.count ?? 0);

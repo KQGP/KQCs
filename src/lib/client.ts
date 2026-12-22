@@ -2,13 +2,54 @@ import { useEffect, useRef } from 'react';
 
 type ApiResult<T> = { ok: boolean; status: number; data: T };
 
-// Deduplicate identical concurrent GET requests (e.g. AppShell + page both asking /api/auth/me).
+// In-memory SWR cache + in-flight GET deduplication so switching pages feels instant (0ms).
+const CACHE_MAX_AGE_MS = 5 * 60_000;
+const MAX_CACHE_ENTRIES = 120;
+const getCache = new Map<string, { data: any; at: number }>();
 const inflightGets = new Map<string, Promise<ApiResult<any>>>();
 
-/** Fetch helper for pages: sends JSON, returns {ok,data}, and bounces to /login when the session ended. */
-export async function api<T = any>(url: string, init?: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<ApiResult<T>> {
-  const method = init?.method ?? (init?.body !== undefined ? 'POST' : 'GET');
-  const canDedupe = method === 'GET' && init?.body === undefined && !init?.signal;
+export function getCached<T = any>(url: string): T | null {
+  const e = getCache.get(url);
+  if (!e) return null;
+  if (Date.now() - e.at > CACHE_MAX_AGE_MS) { getCache.delete(url); return null; }
+  return e.data as T;
+}
+
+export function setCached(url: string, data: any) {
+  if (getCache.size >= MAX_CACHE_ENTRIES) getCache.clear();
+  getCache.set(url, { data, at: Date.now() });
+}
+
+export function invalidateCache(...prefixes: string[]) {
+  if (!prefixes.length) { getCache.clear(); return; }
+  getCache.forEach((_, k) => {
+    if (prefixes.some((p) => k.startsWith(p))) getCache.delete(k);
+  });
+}
+
+export function clearApiCache() {
+  getCache.clear();
+  inflightGets.clear();
+}
+
+function autoInvalidate(url: string) {
+  if (url.startsWith('/api/auth/logout')) return clearApiCache();
+  if (url.startsWith('/api/passes/')) return invalidateCache('/api/passes/', '/api/accounting/overview', '/api/accounting/ledger', '/api/accounting/statement', '/api/companies', '/api/admin/audit');
+  if (url.startsWith('/api/companies')) return invalidateCache('/api/companies', '/api/passes/', '/api/accounting/', '/api/admin/audit');
+  if (url.startsWith('/api/accounting/invoices')) return invalidateCache('/api/accounting/', '/api/companies', '/api/admin/audit');
+  if (url.startsWith('/api/accounting/settle')) return invalidateCache('/api/accounting/', '/api/admin/restaurants', '/api/cashier/payments', '/api/admin/audit');
+  if (url.startsWith('/api/admin/restaurants')) return invalidateCache('/api/admin/restaurants', '/api/accounting/', '/api/admin/audit');
+  if (url.startsWith('/api/admin/staff')) return invalidateCache('/api/admin/staff', '/api/admin/audit');
+  if (url.startsWith('/api/admin/archive')) return invalidateCache('/api/companies', '/api/admin/restaurants', '/api/accounting/', '/api/admin/audit');
+  if (url === '/api/redeem' || url.startsWith('/api/cashier/undo')) return invalidateCache('/api/cashier/', '/api/accounting/', '/api/passes/');
+  invalidateCache(url.split('?')[0]);
+}
+
+/** Fetch helper for pages: sends JSON, caches GETs for instant navigation, dedupes concurrent GETs, and bounces to /login on 401. */
+export async function api<T = any>(url: string, init?: { method?: string; body?: unknown; signal?: AbortSignal; noCache?: boolean }): Promise<ApiResult<T>> {
+  const method = (init?.method ?? (init?.body !== undefined ? 'POST' : 'GET')).toUpperCase();
+  const isGet = method === 'GET' && init?.body === undefined;
+  const canDedupe = isGet && !init?.signal;
   if (canDedupe) {
     const existing = inflightGets.get(url);
     if (existing) return existing as Promise<ApiResult<T>>;
@@ -23,9 +64,18 @@ export async function api<T = any>(url: string, init?: { method?: string; body?:
       signal: init?.signal
     });
     if (r.status === 401 && !url.startsWith('/api/auth/') && !url.startsWith('/api/cashier/') && url !== '/api/redeem') {
+      clearApiCache();
       window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname);
     }
     const data = (await r.json().catch(() => ({}))) as T;
+    if (r.ok) {
+      if (isGet && !init?.noCache) {
+        if (getCache.size >= MAX_CACHE_ENTRIES) getCache.clear();
+        getCache.set(url, { data, at: Date.now() });
+      } else if (!isGet) {
+        autoInvalidate(url);
+      }
+    }
     return { ok: r.ok, status: r.status, data };
   })();
 

@@ -2,25 +2,26 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Archive, ArchiveRestore, Pencil, Plus, Power, Trash2 } from 'lucide-react';
 import { useArchive } from '@/components/useArchive';
+import { useMe } from '@/components/AppShell';
 import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, useUI } from '@/components/ui';
-import { api, money, useRefetchOnFocus } from '@/lib/client';
+import { api, getCached, money, useRefetchOnFocus } from '@/lib/client';
 
 type C = { id: string; name: string; contactEmail: string; creditLimit: string; outstanding: string; active: boolean; passes: number; liveCards: number; stoppedByCompany: number; hasInvoices: boolean; archived: boolean };
 
 export default function Companies() {
   const { t } = useLang();
   const { confirm, toast } = useUI();
-  const [cs, setCs] = useState<C[] | null>(null);
+  const [cs, setCs] = useState<C[] | null>(() => getCached<C[]>('/api/companies'));
   const [form, setForm] = useState<{ id?: string; name: string; contactEmail: string; creditLimit: string } | null>(null);
   const [choice, setChoice] = useState<{ c: C; stop: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [owner, setOwner] = useState(false);
+  const owner = !!useMe()?.owner;
   const [showArchived, setShowArchived] = useState(false);
   const load = useCallback(async () => { const r = await api('/api/companies'); if (r.ok) setCs(r.data); }, []);
   const arch = useArchive('company', load);
-  useEffect(() => { load(); api('/api/auth/me').then((r) => r.ok && setOwner(!!r.data.owner)); }, [load]);
+  useEffect(() => { load(); }, [load]);
   useRefetchOnFocus(load);
 
   async function save(e: React.FormEvent) {

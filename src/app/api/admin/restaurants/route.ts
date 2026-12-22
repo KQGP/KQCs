@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
 import { fmt } from '@/lib/money';
-import { audit, guard } from '@/lib/auth';
+import { audit, guard, invalidateCashierCache } from '@/lib/auth';
 export const dynamic = 'force-dynamic';
 
 const KINDS = ['RESTAURANT', 'GROCERY', 'FUEL', 'OTHER'] as const;
@@ -70,6 +70,7 @@ export async function PATCH(req: Request) {
       if (b.active && cur.archivedAt) throw new Error('This merchant is archived. Ask the owner to restore it first.'); data.active = !!b.active; data.sessionVersion = { increment: 1 }; actions.push(b.active ? 'restaurant.enable' : 'restaurant.disable'); }
     if (!actions.length) return NextResponse.json({ ok: true });
     await prisma.restaurant.update({ where: { id: cur.id }, data });
+    invalidateCashierCache(cur.id);
     for (const a of actions) await audit(g.s, a, `${cur.name} (ID ${cur.code})`);
     return NextResponse.json({ ok: true });
   } catch (e) { return fail(e); }
@@ -83,6 +84,7 @@ export async function DELETE(req: Request) {
     if (!r) throw new Error('Restaurant not found');
     if (r._count.transactions + r._count.settlements > 0) throw new Error('This restaurant has history, so it cannot be deleted. Disable it instead.');
     await prisma.restaurant.delete({ where: { id: r.id } });
+    invalidateCashierCache(r.id);
     await audit(g.s, 'restaurant.delete', `${r.name} (ID ${r.code})`);
     return NextResponse.json({ ok: true });
   } catch (e) { return fail(e); }
