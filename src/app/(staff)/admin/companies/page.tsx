@@ -6,7 +6,7 @@ import { useMe } from '@/components/AppShell';
 import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, useUI } from '@/components/ui';
-import { api, getCached, money, useRefetchOnFocus } from '@/lib/client';
+import { api, getCached, money, noLeadingZero, useRefetchOnFocus } from '@/lib/client';
 
 type C = { id: string; name: string; contactEmail: string; creditLimit: string; outstanding: string; active: boolean; passes: number; liveCards: number; stoppedByCompany: number; hasInvoices: boolean; archived: boolean };
 
@@ -73,7 +73,7 @@ export default function Companies() {
           <form onSubmit={save} className="space-y-3">
             <Field label={t('Company name', 'اسم الشركة')}><input className="input" required autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label={t('Contact email', 'البريد الإلكتروني')}><input className="input" type="email" value={form.contactEmail} onChange={(e) => setForm({ ...form, contactEmail: e.target.value })} /></Field>
-            <Field label={t('Credit limit in SAR (empty = no limit)', 'حد الائتمان بالريال (فارغ = بدون حد)')}><input className="input" inputMode="decimal" value={form.creditLimit} onChange={(e) => setForm({ ...form, creditLimit: e.target.value })} /></Field>
+            <Field label={t('Credit limit in SAR (empty = no limit)', 'حد الائتمان بالريال (فارغ = بدون حد)')}><input className="input" inputMode="decimal" value={form.creditLimit} onChange={(e) => setForm({ ...form, creditLimit: noLeadingZero(e.target.value) })} /></Field>
             <p className="text-xs text-ink/50">{t('The limit caps the total unspent credit the company can hold at one time.', 'الحد يحدد إجمالي الرصيد غير المستخدم الذي يمكن أن تملكه الشركة في وقت واحد.')}</p>
             <div className="flex justify-end gap-2"><button type="button" className="btn-ghost" onClick={() => setForm(null)}>{t('Cancel', 'إلغاء')}</button><BusyButton busy={busy}>{t('Save', 'حفظ')}</BusyButton></div>
           </form>

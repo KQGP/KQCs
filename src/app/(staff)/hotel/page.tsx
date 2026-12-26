@@ -8,7 +8,7 @@ import { useMe } from '@/components/AppShell';
 import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, Stat, useUI } from '@/components/ui';
-import { api, getCached, money, useRefetchOnFocus } from '@/lib/client';
+import { api, getCached, money, noLeadingZero, useRefetchOnFocus } from '@/lib/client';
 
 type Co = { id: string; name: string };
 type W = { id: string; guestName: string; roomOrRef: string; company: string; balance: string; initial: string; status: string; stopReason: string | null; phone: string | null; email: string | null; expiresAt: string };
@@ -177,7 +177,7 @@ export default function Hotel() {
           <div>
             <label className="label">{t('Credit (SAR)', 'الرصيد (ريال)')}</label>
             <div className="flex flex-wrap items-center gap-2">
-              <input className="input !w-28 text-lg font-bold tabular-nums" required inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
+              <input className="input !w-28 text-lg font-bold tabular-nums" required inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" value={f.amount} onChange={(e) => setF({ ...f, amount: noLeadingZero(e.target.value) })} />
               {AMOUNTS.map((a) => <button type="button" key={a} onClick={() => setF({ ...f, amount: String(a) })} className={`btn-sm ${f.amount === String(a) ? 'btn' : 'btn-ghost'}`}>{a}</button>)}
             </div>
           </div>

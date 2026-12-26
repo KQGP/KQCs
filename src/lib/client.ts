@@ -107,3 +107,6 @@ export function useRefetchOnFocus(load: () => void, minGapMs = 1500) {
     return () => { document.removeEventListener('visibilitychange', h); window.removeEventListener('focus', h); };
   }, [load, minGapMs]);
 }
+
+/** Drops leading zeros from a typed amount: 09 -> 9, 008 -> 8, while 0.5 stays. */
+export const noLeadingZero = (v: string) => v.replace(/^0+(?=\d)/, '');

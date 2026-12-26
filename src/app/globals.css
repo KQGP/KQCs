@@ -23,7 +23,9 @@
   .tbl td { @apply border-b border-ink/5 px-4 py-3 align-middle; }
   .tbl tr:last-child td { @apply border-b-0; }
 }
-#reader video { width: 100% !important; height: auto !important; display: block; object-fit: cover; }
+/* Camera preview: fill the square and crop evenly on both sides, without stretching. */
+#reader video { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 100% !important; height: auto !important; max-width: none; display: block; }
+#reader video[data-wide] { width: auto !important; height: 100% !important; }
 @media print { .no-print { display: none !important; } body { background: #fff; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 

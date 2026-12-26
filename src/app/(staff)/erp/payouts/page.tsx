@@ -6,7 +6,7 @@ import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { DateRange } from '@/components/DateRange';
 import { Badge, BusyButton, Field, Modal, PageHeader, Stat, useUI } from '@/components/ui';
-import { api, getCached, money, payNo, riyadhToday, useRefetchOnFocus } from '@/lib/client';
+import { api, getCached, money, noLeadingZero, payNo, riyadhToday, useRefetchOnFocus } from '@/lib/client';
 
 type R = { id: string; code: string | null; name: string; active: boolean; archived: boolean; payable: string; settlements: { id: string; number: number; at: string; amount: string; note: string | null }[] };
 type P = { id: string; number: number; at: string; restaurant: string; amount: string; note: string | null; by: string | null };
@@ -81,7 +81,7 @@ export default function Payouts() {
         <Modal title={`${t('Payout to', 'دفعة إلى')} ${pay.r.name}`} onClose={() => setPay(null)}>
           <form onSubmit={submit} className="space-y-3">
             <p className="text-sm text-ink/70">{t('Currently owed', 'المستحق حالياً')}: <b>{money(pay.r.payable)} SAR</b></p>
-            <Field label={t('Amount paid (SAR)', 'المبلغ المدفوع (ريال)')}><input className="input" required autoFocus inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></Field>
+            <Field label={t('Amount paid (SAR)', 'المبلغ المدفوع (ريال)')}><input className="input" required autoFocus inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: noLeadingZero(e.target.value) })} /></Field>
             <Field label={t('Note (optional), e.g. transfer reference', 'ملاحظة (اختياري) مثل رقم التحويل')}><input className="input" value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} /></Field>
             <div className="flex justify-end gap-2"><button type="button" className="btn-ghost" onClick={() => setPay(null)}>{t('Cancel', 'إلغاء')}</button><BusyButton busy={busy}>{t('Record payout', 'تسجيل الدفعة')}</BusyButton></div>
           </form>

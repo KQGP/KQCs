@@ -113,6 +113,14 @@ export default function Cashier() {
       return stopPromise;
     };
 
+    const reader = readerRef.current;
+    const fitVideo = (e: Event) => {
+      const v = e.target as HTMLVideoElement;
+      v.toggleAttribute('data-wide', v.videoWidth > v.videoHeight);
+    };
+    reader?.addEventListener('loadedmetadata', fitVideo, true);
+    reader?.addEventListener('resize', fitVideo, true);
+
     const run = async () => {
       await camOpRef.current.catch(() => {});
       if (stopped) return;
@@ -125,13 +133,7 @@ export default function Cashier() {
       if (stopped || !readerRef.current) return;
       scanner = new Html5Qrcode('reader');
       scannerRef.current = scanner;
-      const cfg = {
-        fps: 12,
-        qrbox: (w: number, h: number) => {
-          const s = Math.floor(Math.min(w, h) * 0.8);
-          return { width: Math.max(50, s), height: Math.max(50, s) };
-        }
-      };
+      const cfg = { fps: 12 };
       const onSuccess = async (text: string) => {
         if (stopped) return;
         stopped = true;
@@ -200,6 +202,8 @@ export default function Cashier() {
     return () => {
       stopped = true;
       timers.forEach(clearTimeout);
+      reader?.removeEventListener('loadedmetadata', fitVideo, true);
+      reader?.removeEventListener('resize', fitVideo, true);
       scannerRef.current = null;
       const s = scanner;
       camOpRef.current = current.finally(() => stopAndClear(s));
@@ -247,6 +251,7 @@ export default function Cashier() {
   }
   const key = (k: string) => setAmount((a) => {
     if (k === 'del') return a.slice(0, -1);
+    if (k === '0' && a === '') return a;
     if (k === '.') return a.includes('.') ? a : (a || '0') + '.';
     if (a.includes('.') && a.split('.')[1].length >= 2) return a;
     return a.length >= 7 ? a : a + k;
@@ -309,7 +314,7 @@ export default function Cashier() {
   const wide = tab !== 'pay';
 
   return (
-    <main className={`mx-auto flex min-h-screen flex-col gap-3 p-4 ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
+    <main className={`mx-auto flex min-h-[100dvh] flex-col gap-3 p-4 ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
       <header className="flex items-center justify-between rounded-2xl bg-ink p-3 text-white">
         <div className="flex items-center gap-2 font-bold"><span className="grid h-8 w-8 place-items-center rounded-lg border border-accent/60 bg-brand text-sm">{shop.slice(0, 1)}</span>{shop}</div>
         <div className="flex items-center gap-2"><LangToggle /><button aria-label="Sign out" className="rounded-lg p-2 hover:bg-white/10" onClick={async () => { await fetch('/api/cashier/me', { method: 'DELETE' }); setShop(null); }}><LogOut size={18} /></button></div>
@@ -328,9 +333,10 @@ export default function Cashier() {
       </>)}
 
       {tab === 'pay' && phase === 'scan' && (<>
-        <div className="text-center text-4xl font-extrabold tabular-nums" dir="ltr">{amount} SAR</div>
-        <div className="relative min-h-[280px] w-full overflow-hidden rounded-2xl bg-black">
-          <div id="reader" ref={readerRef} className="w-full" />
+        <div className="text-center text-3xl font-extrabold tabular-nums" dir="ltr">{amount} SAR</div>
+        <div className="relative mx-auto aspect-square w-[min(100%,22rem,calc(100dvh_-_17rem))] min-w-[12rem] shrink-0 overflow-hidden rounded-2xl bg-black">
+          <div id="reader" ref={readerRef} className="h-full w-full overflow-hidden" />
+          {camReady && <div className="pointer-events-none absolute inset-[12%] rounded-2xl border-4 border-white/90" />}
           {!camReady && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-white/80">
               <div className="flex flex-col items-center gap-2">
@@ -340,13 +346,11 @@ export default function Cashier() {
             </div>
           )}
         </div>
-        {(torchSupported || hasMultiCam) && (
-          <div className="grid grid-cols-2 gap-2">
-            {torchSupported && <button type="button" className={`btn-ghost ${!hasMultiCam ? 'col-span-2' : ''}`} onClick={toggleTorch}>{torchOn ? <FlashlightOff size={16} /> : <Flashlight size={16} />}{torchOn ? t('Flash off', 'إطفاء الفلاش') : t('Flash on', 'تشغيل الفلاش')}</button>}
-            {hasMultiCam && <button type="button" className={`btn-ghost ${!torchSupported ? 'col-span-2' : ''}`} onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))}><SwitchCamera size={16} />{t('Switch camera', 'تبديل الكاميرا')}</button>}
-          </div>
-        )}
-        <button className="btn-ghost w-full" onClick={() => setPhase('keypad')}>{t('Cancel', 'إلغاء')}</button>
+        <div className="flex flex-wrap gap-2">
+          {torchSupported && <button type="button" className="btn-ghost flex-1 !px-3" onClick={toggleTorch}>{torchOn ? <FlashlightOff size={16} /> : <Flashlight size={16} />}{torchOn ? t('Flash off', 'إطفاء الفلاش') : t('Flash on', 'تشغيل الفلاش')}</button>}
+          {hasMultiCam && <button type="button" className="btn-ghost flex-1 !px-3" onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))}><SwitchCamera size={16} />{t('Switch camera', 'تبديل الكاميرا')}</button>}
+          <button type="button" className="btn-ghost flex-1 !px-3" onClick={() => setPhase('keypad')}>{t('Cancel', 'إلغاء')}</button>
+        </div>
       </>)}
 
       {tab === 'history' && (<>

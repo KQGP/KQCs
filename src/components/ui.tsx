@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { useLang } from './Lang';
+import { noLeadingZero } from '@/lib/client';
 
 export function Modal({ title, onClose, children, wide, xl }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; xl?: boolean }) {
   useEffect(() => {
@@ -64,7 +65,7 @@ function PromptForm({ o, onDone }: { o: PromptOpts; onDone: (v: string | null) =
   const [v, setV] = useState(o.defaultValue ?? '');
   return (
     <form onSubmit={(e) => { e.preventDefault(); onDone(v); }} className="space-y-3">
-      <Field label={o.label}><input className="input" autoFocus type={o.type ?? 'text'} inputMode={o.inputMode} required={!o.optional} minLength={o.minLength} value={v} onChange={(e) => setV(e.target.value)} /></Field>
+      <Field label={o.label}><input className="input" autoFocus type={o.type ?? 'text'} inputMode={o.inputMode} required={!o.optional} minLength={o.minLength} value={v} onChange={(e) => setV(o.inputMode === 'decimal' ? noLeadingZero(e.target.value) : e.target.value)} /></Field>
       {o.note && <p className="text-xs text-ink/60">{o.note}</p>}
       <div className="flex justify-end gap-2"><button type="button" className="btn-ghost" onClick={() => onDone(null)}>{t('Cancel', 'إلغاء')}</button><button className="btn">{o.confirmText ?? t('Save', 'حفظ')}</button></div>
     </form>
