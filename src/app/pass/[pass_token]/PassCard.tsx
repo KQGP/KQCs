@@ -34,44 +34,43 @@ export default function PassCard({ token, qrValue, org, guest, company, room, wa
   const dead = s.status !== 'ACTIVE';
 
   return (
-    <main className="min-h-screen bg-ink px-4 py-6">
-      <div className="mx-auto max-w-sm space-y-4">
+    <main className="flex min-h-[100dvh] flex-col justify-center bg-ink p-3">
+      <div className="mx-auto w-full max-w-[max(17rem,min(24rem,calc(100dvh-13rem)))] space-y-2">
         <div className="flex items-center justify-between text-white">
           <span className="flex items-center gap-2 font-bold"><span className="grid h-9 w-9 place-items-center rounded-xl border border-accent/60 bg-brand">{org.slice(0, 1)}</span>{org}</span>
           <LangToggle />
         </div>
 
-        <section className="overflow-hidden rounded-3xl bg-white shadow-xl">
-          <div className="bg-brand px-6 pb-5 pt-6 text-white">
-            <div className="text-xs font-semibold uppercase tracking-widest text-white/70">{company}</div>
-            <div className="mt-0.5 text-xl font-bold">{guest}</div>
-            <div className="mt-5 text-xs font-semibold uppercase tracking-widest text-white/70">{t('Balance', 'الرصيد')}</div>
-            <div className="text-5xl font-bold tabular-nums">{s.balance}<span className="ms-2 text-lg font-medium text-white/70">SAR</span></div>
-            <div className="mt-2 text-sm text-white/80">{dead ? (s.status === 'SUSPENDED' ? (s.stopReason === 'CANCELLED' ? t('This pass was cancelled', 'تم إلغاء هذه البطاقة') : t('This pass is stopped for now. Please contact reception.', 'هذه البطاقة موقوفة حالياً. يرجى مراجعة الاستقبال.')) : t('This pass has expired', 'انتهت صلاحية هذه البطاقة')) : `${t('Expires in', 'تنتهي خلال')} ${countdown(s.expiresAt, t)}`}</div>
+        <section className="flex aspect-square flex-col overflow-hidden rounded-[2rem] bg-white shadow-xl">
+          <div className="bg-brand px-5 py-3 text-white">
+            <div className="truncate text-xs text-white/70">{company}</div>
+            <div className="truncate font-bold">{guest}</div>
+            <div className="text-3xl font-bold tabular-nums" aria-label={`${t('Balance', 'الرصيد')} ${s.balance} SAR`}>{s.balance}<span className="ms-2 text-lg font-medium text-white/70">SAR</span></div>
+            <div className="text-xs text-white/80">{dead ? (s.status === 'SUSPENDED' ? (s.stopReason === 'CANCELLED' ? t('This pass was cancelled', 'تم إلغاء هذه البطاقة') : t('This pass is stopped for now. Please contact reception.', 'هذه البطاقة موقوفة حالياً. يرجى مراجعة الاستقبال.')) : t('This pass has expired', 'انتهت صلاحية هذه البطاقة')) : `${t('Expires in', 'تنتهي خلال')} ${countdown(s.expiresAt, t)}`}</div>
           </div>
-          <div className="relative border-t-2 border-dashed border-ink/15 px-6 pb-6 pt-5 text-center">
-            <div className="absolute -top-3 start-[-12px] h-6 w-6 rounded-full bg-ink" /><div className="absolute -top-3 end-[-12px] h-6 w-6 rounded-full bg-ink" />
-            <div className={dead ? 'opacity-25' : ''}>{qr && /* eslint-disable-next-line @next/next/no-img-element */ <img src={qr} alt="QR code" className="mx-auto h-60 w-60" />}</div>
-            <p className="mt-2 text-sm font-medium">{t('Show this code to the cashier', 'أظهر هذا الرمز للكاشير')}</p>
-            <div className="mt-3 flex flex-col gap-2">
-              {walletEnabled && !dead && <a href={`/api/passes/${token}/google`} className="btn w-full !bg-ink !py-3 !text-base">{t('Add to Google Wallet', 'أضف إلى Google Wallet')}</a>}
-              {qr && <a href={qr} download="kqcs-card.png" className="btn-ghost w-full"><Download size={14} />{t('Save QR image', 'حفظ صورة الرمز')}</a>}
-            </div>
+          <div className="flex min-h-0 flex-1 flex-col items-center p-2 text-center">
+            <div className={`relative min-h-0 w-full flex-1 ${dead ? 'opacity-25' : ''}`}>{qr && /* eslint-disable-next-line @next/next/no-img-element */ <img src={qr} alt="QR code" className="absolute inset-0 h-full w-full object-contain" />}</div>
+            <p className="text-xs font-medium">{t('Show this code to the cashier', 'أظهر هذا الرمز للكاشير')}</p>
           </div>
         </section>
 
-        <section className="rounded-2xl bg-white/10 p-4 text-sm text-white">
-          <h2 className="mb-2 text-xs font-semibold uppercase tracking-widest text-white/60">{t('Your card', 'بطاقتك')}</h2>
-          <dl className="space-y-1.5">
+            <div className="flex gap-2">
+              {walletEnabled && !dead && <a href={`/api/passes/${token}/google`} className="btn flex-1 !bg-white !text-ink">{t('Add to Google Wallet', 'أضف إلى Google Wallet')}</a>}
+              {qr && <a href={qr} download="kqcs-card.png" className="btn-ghost flex-1"><Download size={14} />{t('Save QR image', 'حفظ صورة الرمز')}</a>}
+            </div>
+
+        <details className="rounded-2xl bg-white/10 px-4 py-2.5 text-sm text-white">
+          <summary className="cursor-pointer font-medium">{t('Your card', 'بطاقتك')}</summary>
+          <dl className="mt-2 space-y-1.5">
             {([[t('Guest', 'الضيف'), guest], [t('Company', 'الشركة'), company], [t('Room / ID', 'الغرفة / الهوية'), room], [t('Valid until', 'صالحة حتى'), new Date(s.expiresAt).toLocaleString(lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' })]] as [string, string][]).map(([k, v]) => (
               <div key={k} className="flex justify-between gap-3"><dt className="text-white/60">{k}</dt><dd className="text-end font-medium">{v}</dd></div>
             ))}
           </dl>
-        </section>
+        </details>
 
         {s.history.length > 0 && (
-          <section className="rounded-2xl bg-white/10 p-4 text-white">
-            <h2 className="mb-2 text-xs font-semibold uppercase tracking-widest text-white/60">{t('Recent purchases', 'آخر المشتريات')}</h2>
+          <details className="rounded-2xl bg-white/10 px-4 py-2.5 text-white">
+            <summary className="cursor-pointer text-sm font-medium">{t('Recent purchases', 'آخر المشتريات')}</summary>
             <ul className="divide-y divide-white/10 text-sm">
               {s.history.map((x) => (
                 <li key={x.id} className="flex items-center justify-between py-2">
@@ -80,7 +79,7 @@ export default function PassCard({ token, qrValue, org, guest, company, room, wa
                 </li>
               ))}
             </ul>
-          </section>
+          </details>
         )}
         <p className="text-center text-xs text-white/40">{t('Tip: save the QR image so it opens even without internet.', 'نصيحة: احفظ صورة الرمز لتفتحها حتى دون إنترنت.')}</p>
       </div>

@@ -34,3 +34,11 @@
   .card { box-shadow: none; }
   a[href]::after { content: none !important; }
 }
+
+/* Scrollbars: slim rounded pill in the section colour. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgb(var(--brand) / .35); border: 2px solid transparent; border-radius: 99px; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: rgb(var(--brand) / .65); }
+aside ::-webkit-scrollbar-thumb { background-color: rgb(255 255 255 / .2); }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: rgb(var(--brand) / .4) transparent; } }

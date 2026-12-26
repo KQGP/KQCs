@@ -49,27 +49,29 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   const sidebar = (
     <div className="flex h-full flex-col overflow-hidden bg-ink text-white lg:rounded-[2rem]">
-      <div className="flex items-center gap-3 px-5 py-5">
+      <div className="flex items-center gap-3 px-4 py-3">
         <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl rounded-br-md bg-accent text-ink text-lg font-bold">{(me?.org ?? 'H').slice(0, 1)}</div>
         <div className="min-w-0"><div className="truncate font-bold leading-tight">{me?.org ?? '…'}</div><div className="text-xs text-white/60">{APP_NAME}</div></div>
       </div>
-      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 [@media(min-height:860px)]:space-y-4">
         {groups.filter((g) => me && g.roles.includes(me.role)).map((g) => (
           <div key={g.label}>
-            <div className="px-3 pb-1 text-xs font-medium text-white/50">{g.label}</div>
+            <div className="px-3 text-[11px] font-medium text-white/50 [@media(min-height:860px)]:pb-1">{g.label}</div>
             {g.items.map(({ href, label, Icon }) => {
               const on = href === '/erp' ? path === '/erp' : path === href || path.startsWith(href + '/');
-              return <Link key={href} href={href} prefetch aria-current={on ? 'page' : undefined} className={`flex items-center gap-3 rounded-full p-1.5 pe-3 text-sm font-medium transition ${on ? 'bg-white text-ink' : 'text-white/75 hover:bg-white/10 hover:text-white'}`}><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white" style={{ background: `rgb(${HUES[href]})` }}><Icon size={16} /></span>{label}</Link>;
+              return <Link key={href} href={href} prefetch aria-current={on ? 'page' : undefined} className={`flex items-center gap-3 rounded-full p-0.5 pe-3 [@media(min-height:860px)]:p-1.5 text-sm font-medium transition ${on ? 'bg-white text-ink' : 'text-white/75 hover:bg-white/10 hover:text-white'}`}><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full [@media(min-height:860px)]:h-8 [@media(min-height:860px)]:w-8 text-white" style={{ background: `rgb(${HUES[href]})` }}><Icon size={16} /></span>{label}</Link>;
             })}
           </div>
         ))}
       </nav>
-      <div className="space-y-1 border-t border-white/10 p-3">
+      <div className="border-t border-white/10 p-2">
         {me && me.role !== 'ACCOUNTANT' && <DeviceChip />}
-        {me && <div className="px-3 pb-2"><div className="truncate text-sm font-semibold">{me.name}</div><div className="text-xs text-white/60">{roleLabel[me.role]}</div></div>}
-        <Link href="/account" prefetch className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm text-white/70 hover:bg-white/8 hover:text-white"><KeyRound size={16} />{t('My account', 'حسابي')}</Link>
-        <button onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-white/70 hover:bg-white/8 hover:text-white"><span className="grid h-4 w-4 place-items-center text-[11px] font-bold">{lang === 'ar' ? 'EN' : 'ع'}</span>{lang === 'ar' ? 'English' : 'العربية'}</button>
-        <button onClick={signOut} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-white/70 hover:bg-white/8 hover:text-white"><LogOut size={16} />{t('Sign out', 'تسجيل الخروج')}</button>
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1 px-2">{me && <><div className="truncate text-sm font-semibold">{me.name}</div><div className="text-xs text-white/60">{roleLabel[me.role]}</div></>}</div>
+          <Link href="/account" prefetch title={t('My account', 'حسابي')} aria-label={t('My account', 'حسابي')} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/70 hover:bg-white/10 hover:text-white"><KeyRound size={16} /></Link>
+          <button onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')} title={lang === 'ar' ? 'English' : 'العربية'} aria-label={lang === 'ar' ? 'English' : 'العربية'} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/70 hover:bg-white/10 hover:text-white text-xs font-bold">{lang === 'ar' ? 'EN' : 'ع'}</button>
+          <button onClick={signOut} title={t('Sign out', 'تسجيل الخروج')} aria-label={t('Sign out', 'تسجيل الخروج')} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/70 hover:bg-white/10 hover:text-white"><LogOut size={16} /></button>
+        </div>
       </div>
     </div>
   );
