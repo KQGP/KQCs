@@ -19,6 +19,12 @@ export default function PassCard({ token, qrValue, org, guest, company, room, wa
   const [s, setS] = useState<S>(initial);
   const [qr, setQr] = useState('');
   const [, tick] = useState(0);
+  const [myCards, setMyCards] = useState(0);
+  // Remember this card on this phone (done by script, so link previews never "save" anything).
+  useEffect(() => {
+    fetch('/api/wallet/link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) })
+      .then((r) => r.json()).then((j) => setMyCards(j.count ?? 0)).catch(() => {});
+  }, [token]);
   useEffect(() => { QRCode.toDataURL(qrValue, { width: 720, margin: 2, errorCorrectionLevel: 'M' }).then(setQr); }, [qrValue]);
   useEffect(() => {
     const poll = async () => {
@@ -58,6 +64,8 @@ export default function PassCard({ token, qrValue, org, guest, company, room, wa
               {walletEnabled && !dead && <a href={`/api/passes/${token}/google`} className="btn flex-1 !bg-white !text-ink">{t('Add to Google Wallet', 'أضف إلى Google Wallet')}</a>}
               {qr && <a href={qr} download="kqcs-card.png" className="btn-ghost flex-1"><Download size={14} />{t('Save QR image', 'حفظ صورة الرمز')}</a>}
             </div>
+
+        {myCards > 0 && <a href="/cards" className="block rounded-2xl bg-white/10 px-4 py-2.5 text-sm font-medium text-white">{t('All my cards on this phone', 'كل بطاقاتي على هذا الهاتف')} ({myCards})</a>}
 
         <details className="rounded-2xl bg-white/10 px-4 py-2.5 text-sm text-white">
           <summary className="cursor-pointer font-medium">{t('Your card', 'بطاقتك')}</summary>

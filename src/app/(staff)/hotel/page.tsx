@@ -239,6 +239,7 @@ export default function Hotel() {
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div className="text-4xl font-bold tabular-nums">{sel.wallet.balance}<span className="ms-2 text-base font-medium text-ink/50">/ {sel.wallet.initial} SAR</span></div>
               <div className="text-sm text-ink/60">{t('Expires', 'ينتهي')}: {dt(sel.wallet.expiresAt)}</div>
+              <div className="text-sm text-ink/60">{t('Saved on phones', 'محفوظة على هواتف')}: {(sel.wallet as { phones?: number }).phones ?? 0}</div>
             </div>
             <div className="space-y-2">
               <div className="text-center">

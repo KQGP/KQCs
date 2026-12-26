@@ -42,27 +42,73 @@ export async function redeem(p: { token: string; amount: string; idempotencyKey:
     const dup = await tx.transaction.findUnique({ where: { idempotencyKey: p.idempotencyKey } });
     if (dup) return { status: dup.status, amount: fmt(dup.amount), balanceAfter: fmt(dup.balanceAfter), guestName: w.guest_name, reason: dup.declineReason ?? undefined, replay: true, txId: dup.status === 'APPROVED' ? dup.id : undefined };
 
-    const bal = D(w.current_balance);
-    let reason: string | null = null;
-    if (w.status === 'SUSPENDED') reason = w.stop_reason === 'CANCELLED' ? 'Pass cancelled' : 'Pass stopped. Contact the front desk.';
-    else if (w.status === 'EXPIRED' || w.expires_at.getTime() <= Date.now()) reason = 'Pass Expired';
-    else if (bal.lt(amt)) reason = `Insufficient Balance: Only ${fmt(bal)} SAR left`;
-
-    if (reason) {
-      await tx.transaction.create({ data: { idempotencyKey: p.idempotencyKey, walletId: w.id, restaurantId: p.restaurantId, type: 'REDEMPTION', amount: amt, balanceAfter: bal, status: 'DECLINED', declineReason: reason } });
-      return { status: 'DECLINED', amount: fmt(amt), balanceAfter: fmt(bal), guestName: w.guest_name, reason };
-    }
-
-    const after = bal.minus(amt);
-    await tx.guestWallet.update({ where: { id: w.id }, data: { currentBalance: after, updatedAt: new Date() } });
-    await tx.restaurant.update({ where: { id: p.restaurantId }, data: { payableBalance: { increment: amt } } });
-    const t = await tx.transaction.create({ data: { idempotencyKey: p.idempotencyKey, walletId: w.id, restaurantId: p.restaurantId, type: 'REDEMPTION', amount: amt, balanceAfter: after, status: 'APPROVED' } });
-    return { status: 'APPROVED', amount: fmt(amt), balanceAfter: fmt(after), guestName: w.guest_name, txId: t.id, walletId: w.id };
+    return applyCharge(tx, w, amt, p.idempotencyKey, p.restaurantId);
   }, TX);
 
   if (res.status === 'APPROVED' && !res.replay && res.walletId) {
     invalidateCashierCache(p.restaurantId);
     syncWallets([res.walletId]); // new balance on the guest's Google Wallet pass
+  }
+  return res;
+}
+
+/** The one place money leaves a card. The caller must already hold the row lock on the wallet. */
+async function applyCharge(tx: Prisma.TransactionClient, w: LockedRow, amt: Prisma.Decimal, idempotencyKey: string, restaurantId: string): Promise<RedeemResult> {
+  const bal = D(w.current_balance);
+  let reason: string | null = null;
+  if (w.status === 'SUSPENDED') reason = w.stop_reason === 'CANCELLED' ? 'Pass cancelled' : 'Pass stopped. Contact the front desk.';
+  else if (w.status === 'EXPIRED' || w.expires_at.getTime() <= Date.now()) reason = 'Pass Expired';
+  else if (bal.lt(amt)) reason = `Insufficient Balance: Only ${fmt(bal)} SAR left`;
+
+  if (reason) {
+    await tx.transaction.create({ data: { idempotencyKey, walletId: w.id, restaurantId, type: 'REDEMPTION', amount: amt, balanceAfter: bal, status: 'DECLINED', declineReason: reason } });
+    return { status: 'DECLINED', amount: fmt(amt), balanceAfter: fmt(bal), guestName: w.guest_name, reason };
+  }
+
+  const after = bal.minus(amt);
+  await tx.guestWallet.update({ where: { id: w.id }, data: { currentBalance: after, updatedAt: new Date() } });
+  await tx.restaurant.update({ where: { id: restaurantId }, data: { payableBalance: { increment: amt } } });
+  const t = await tx.transaction.create({ data: { idempotencyKey, walletId: w.id, restaurantId, type: 'REDEMPTION', amount: amt, balanceAfter: after, status: 'APPROVED' } });
+  return { status: 'APPROVED', amount: fmt(amt), balanceAfter: fmt(after), guestName: w.guest_name, txId: t.id, walletId: w.id };
+}
+
+/**
+ * A customer confirms a terminal's payment link with one of the cards saved on their phone.
+ * Lock order: payment request, then wallet, then merchant. The request can be paid only once.
+ */
+export async function payRequest(p: { code: string; walletId: string; deviceId: string }): Promise<RedeemResult> {
+  let restaurantId = '';
+  const res = await prisma.$transaction(async (tx): Promise<RedeemResult> => {
+    const reqs = await tx.$queryRaw<{ id: string; restaurant_id: string; amount: Prisma.Decimal; status: string; expires_at: Date; tx_id: string | null; device_id: string | null }[]>`
+      SELECT id, restaurant_id, amount, status, expires_at, tx_id, device_id FROM payment_requests WHERE code = ${p.code} FOR UPDATE`;
+    const r = reqs[0];
+    const no = (reason: string): RedeemResult => ({ status: 'DECLINED', amount: r ? fmt(r.amount) : '0.00', balanceAfter: null, reason });
+    if (!r) return no('This payment link is not valid');
+    if (r.status === 'PAID') {
+      const done = r.device_id === p.deviceId && r.tx_id ? await tx.transaction.findUnique({ where: { id: r.tx_id } }) : null;
+      return done ? { status: 'APPROVED', amount: fmt(done.amount), balanceAfter: fmt(done.balanceAfter), replay: true } : no('This payment was already made');
+    }
+    if (r.status !== 'PENDING' || r.expires_at.getTime() <= Date.now()) return no('This payment link has expired. Ask the cashier for a new one.');
+    const merchant = await tx.restaurant.findUnique({ where: { id: r.restaurant_id }, select: { active: true } });
+    if (!merchant?.active) return no('This merchant cannot take payments right now');
+
+    const wallets = await tx.$queryRaw<LockedRow[]>`
+      SELECT id, guest_name, current_balance, status::text AS status, expires_at, qr_version, stop_reason
+      FROM guest_wallets WHERE id = ${p.walletId}::uuid FOR UPDATE`;
+    const w = wallets[0];
+    const link = await tx.deviceCard.findUnique({ where: { deviceId_walletId: { deviceId: p.deviceId, walletId: p.walletId } } });
+    if (!w || !link || link.qrVersion !== w.qr_version) return no('This card is not saved on this phone');
+
+    restaurantId = r.restaurant_id;
+    // A declined attempt leaves the request open, so the customer can pick another card.
+    const out = await applyCharge(tx, w, D(r.amount), `pr:${r.id}:${crypto.randomUUID()}`, r.restaurant_id);
+    if (out.status === 'APPROVED') await tx.paymentRequest.update({ where: { id: r.id }, data: { status: 'PAID', txId: out.txId, deviceId: p.deviceId, paidAt: new Date() } });
+    return out;
+  }, TX);
+
+  if (res.status === 'APPROVED' && !res.replay && res.walletId) {
+    invalidateCashierCache(restaurantId);
+    syncWallets([res.walletId]);
   }
   return res;
 }

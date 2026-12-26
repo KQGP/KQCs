@@ -2,23 +2,28 @@
   KQCs card display  (ESP32 + 240x320 screen mounted upright, + optional ST25DV16K NFC tag)
 
   The website draws the whole screen (KQCs, customer details, QR code - Arabic works too) and sends it as one small
-  black-and-white picture over USB. This sketch shows it, answers "who are you?", and (if an ST25DV16K is wired up)
+  black-and-white picture over USB or Bluetooth. This sketch shows it, answers "who are you?", and (if an ST25DV16K is wired up)
   writes the card link to the NFC tag so a phone can tap to open it.
 
   The display driver, colours, rotation and mirroring are NOT fixed in the code: they are saved in the board's memory and
   you change them from the website (sidebar > Card display > Display setup), with a test pattern to check the result.
 
-  Library (Arduino IDE > Library Manager):  "LovyanGFX" by lovyan03
+  Libraries (Arduino IDE > Library Manager):  "LovyanGFX" by lovyan03, "NimBLE-Arduino" 2.x by h2zero
+  Bluetooth pairing: the screen shows a 6-digit code that must be typed on the phone or PC.
   Board: "ESP32 Dev Module"   See firmware/README.md for wiring and troubleshooting.
 */
 #include <Arduino.h>
 #include <Preferences.h>
+#include <Wire.h>
+#include <esp_mac.h>
+#include <NimBLEDevice.h>
+#include <freertos/stream_buffer.h>
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
 #include "protocol.h"
 #include "nfc_st25dv.h"
 
-#define FW_VERSION "1.1.0"
+#define FW_VERSION "1.2.0"
 #define DEVICE_ID  "KQCS-DISPLAY"
 
 // ============================ YOUR BOARD'S PINS ============================
@@ -95,8 +100,54 @@ class LGFX : public lgfx::LGFX_Device {
 
 static LGFX* tft = nullptr;
 static St25dv nfc;
-static std::string line;
-static bool overflow = false;
+static std::string line, bleLine;
+static bool overflow = false, bleOverflow = false;
+static bool replyBle = false;                          // answer on the channel the command came from
+
+// ---- Bluetooth (Nordic UART service: same one-line JSON commands as USB) ----
+#define NUS_SERVICE "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+#define NUS_RX      "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+#define NUS_TX      "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+static StreamBufferHandle_t bleIn;
+static NimBLECharacteristic* bleTx = nullptr;
+static volatile uint32_t passkey = 0;                  // shown while a phone or PC is pairing
+static volatile bool passkeyChanged = false, bleDropped = false, bleUsed = false;
+
+class BleServerEvents : public NimBLEServerCallbacks {
+  uint32_t onPassKeyDisplay() override { passkey = esp_random() % 900000 + 100000; passkeyChanged = true; return passkey; }
+  void onAuthenticationComplete(NimBLEConnInfo&) override { if (passkey) { passkey = 0; passkeyChanged = true; } }
+  void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int) override { passkey = 0; if (bleUsed) bleDropped = true; else passkeyChanged = true; bleUsed = false; }
+};
+class BleRxEvents : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo&) override {
+    const NimBLEAttValue v = c->getValue();
+    bleUsed = true;                                    // only paired devices get this far
+    xStreamBufferSend(bleIn, v.data(), v.size(), pdMS_TO_TICKS(1000));
+  }
+};
+
+static void startBle() {
+  bleIn = xStreamBufferCreate(4096, 1);
+  uint8_t mac[6]; esp_read_mac(mac, ESP_MAC_BT);
+  char name[24];
+  snprintf(name, sizeof(name), "KQCs-Display-%02X%02X", mac[4], mac[5]);
+  NimBLEDevice::init(name);
+  NimBLEDevice::setSecurityAuth(true, true, true);     // bonding, passkey required, secure connections
+  NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
+  NimBLEServer* server = NimBLEDevice::createServer();
+  server->setCallbacks(new BleServerEvents());
+  server->advertiseOnDisconnect(true);
+  NimBLEService* svc = server->createService(NUS_SERVICE);
+  NimBLECharacteristic* rx = svc->createCharacteristic(NUS_RX, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN);
+  rx->setCallbacks(new BleRxEvents());
+  bleTx = svc->createCharacteristic(NUS_TX, NIMBLE_PROPERTY::NOTIFY);
+  svc->start();
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->addServiceUUID(NUS_SERVICE);
+  adv->enableScanResponse(true);                       // before setName: the name doesn't fit next to the service id
+  adv->setName(name);
+  adv->start();
+}
 
 static int W() { return tft->width(); }
 static int H() { return tft->height(); }
@@ -147,11 +198,15 @@ static void drawTest() {
 }
 
 static void reply(const char* cmd, long seq, bool ok, const char* extra = "") {
-  Serial.print("{\"ok\":");  Serial.print(ok ? "true" : "false");
-  Serial.print(",\"cmd\":\""); Serial.print(cmd);
-  Serial.print("\",\"seq\":"); Serial.print(seq);
-  if (extra[0]) { Serial.print(","); Serial.print(extra); }
-  Serial.print("}\n");
+  std::string out = std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"cmd\":\"" + cmd + "\",\"seq\":" + std::to_string(seq);
+  if (extra[0]) { out += ","; out += extra; }
+  out += "}\n";
+  if (!replyBle) { Serial.print(out.c_str()); return; }
+  for (size_t i = 0; i < out.size(); i += 20) {        // 20 bytes fits every Bluetooth packet size
+    bleTx->setValue(reinterpret_cast<const uint8_t*>(out.data()) + i, out.size() - i < 20 ? out.size() - i : 20);
+    bleTx->notify();
+    delay(8);
+  }
 }
 
 static const char* nfcText(St25dv::Result r) {
@@ -259,19 +314,43 @@ void setup() {
   nfc.begin(NFC_SDA, NFC_SCL);                         // fine if no tag is connected
   if (nfc.isPresent()) nfc.clear();                    // start empty to match the idle screen
   line.reserve(16384);
+  startBle();
   drawIdle();
   Serial.printf("{\"event\":\"ready\",\"device\":\"%s\",\"fw\":\"%s\"}\n", DEVICE_ID, FW_VERSION);
 }
 
+static void feed(char c, std::string& buf, bool& over, bool ble) {
+  if (c == '\n') {
+    replyBle = ble;
+    if (over) { reply("unknown", -1, false, "\"error\":\"line too long\""); over = false; }
+    else if (!buf.empty()) handleLine(buf);
+    buf.clear();
+  } else if (c != '\r') {
+    if (buf.size() < MAX_LINE) buf.push_back(c); else over = true;
+  }
+}
+
 void loop() {
-  while (Serial.available()) {
-    const int c = Serial.read();
-    if (c == '\n') {
-      if (overflow) { reply("unknown", -1, false, "\"error\":\"line too long\""); overflow = false; }
-      else if (!line.empty()) handleLine(line);
-      line.clear();
-    } else if (c != '\r' && c >= 0) {
-      if (line.size() < MAX_LINE) line.push_back((char)c); else overflow = true;
+  while (Serial.available()) feed((char)Serial.read(), line, overflow, false);
+  char chunk[256];
+  size_t n;
+  while ((n = xStreamBufferReceive(bleIn, chunk, sizeof(chunk), 0)) > 0)
+    for (size_t i = 0; i < n; ++i) feed(chunk[i], bleLine, bleOverflow, true);
+  if (bleDropped) {                                    // phone left: don't keep a guest's card on screen
+    bleDropped = false; passkeyChanged = false;
+    bleLine.clear(); bleOverflow = false;
+    drawIdle();
+    nfc.clear();
+  }
+  if (passkeyChanged) {
+    passkeyChanged = false;
+    drawIdle();
+    if (passkey) {
+      tft->fillRect(0, H() / 2 - 4, W(), 70, TFT_BLACK);
+      tft->setTextColor(TFT_WHITE, TFT_BLACK);
+      centered("Bluetooth pairing code", H() / 2, 1);
+      centered(std::to_string(passkey).c_str(), H() / 2 + 24, 4);
     }
   }
+  delay(2);
 }

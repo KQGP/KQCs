@@ -19,6 +19,7 @@ Commands: `npm run dev`, `npm run build`, `npm run typecheck`, `npm run selftest
 | Administrator | Everything else, including merchants, companies, staff and the audit log |
 | Accountant | Overview, ledger, statements, invoices, payouts |
 | Reception | Issue, top up, extend, stop, resume, cancel and re-QR cards |
+| Customer (no sign-in) | Card page, **My cards** (`/cards`), confirm a payment (`/p/...`) |
 | Merchant cashier (`/cashier`) | Charge, undo within 10 minutes, history, payments received |
 
 Every change is written to the audit log with the person's name.
@@ -29,6 +30,16 @@ Every change is written to the audit log with the person's name.
 - **Replace QR** rejects the old code at once. Use it if a screenshot leaks.
 - Disabling a company can keep its cards working or stop them all.
 - Only the merchant cashier can cancel a charge. It stays on record as "Cancelled".
+
+## Pay by tap (no barcode scanning)
+1. Opening a card link saves that card on the phone's browser (a random cookie; the database stores which cards it holds).
+2. The cashier types the amount on the [cashier terminal](firmware/README.md) and presses CHARGE.
+3. The customer taps or scans, picks a card if they have several, and confirms. The terminal shows APPROVED.
+
+- Cancelled and expired cards are not listed. Stopped cards are listed but cannot pay.
+- **Replace QR** also removes the card from every phone. Reception sees how many phones hold a card.
+- A payment link works once and for 3 minutes. Anyone who has a card link can save and pay with that card, as with its QR code.
+- A phone only finds cards saved in the **same browser**. Links opened inside another app's browser may need to be opened once in Safari or Chrome, or pasted on the payment page.
 
 ## Accounting
 Dashboard, searchable ledger with export, printable statements with CSV, VAT invoices (`INV-00001`) and payout vouchers (`PAY-00001`). Set `ORG_ADDRESS` and `ORG_VAT_NUMBER` to print them on documents.

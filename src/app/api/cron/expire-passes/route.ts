@@ -38,6 +38,9 @@ export async function GET(req: Request) {
     return expired.map((r) => r.id);
   }, { maxWait: 10_000, timeout: 30_000 });
 
+  // Unpaid terminal links older than a day are of no further use.
+  await prisma.paymentRequest.deleteMany({ where: { status: { not: 'PAID' }, createdAt: { lt: new Date(Date.now() - 86400_000) } } });
+
   syncWallets(done);
   return NextResponse.json({ expired: done.length });
 }

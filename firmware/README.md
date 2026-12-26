@@ -1,4 +1,28 @@
-# KQCs card display + NFC (ESP32)
+# KQCs devices (ESP32)
+
+Two sketches: `kqcs-cashier` (touch terminal for merchants) and `kqcs-display` (reception card display).
+
+## Cashier terminal (`kqcs-cashier`)
+**Hardware:** ESP32-2432S028R "Cheap Yellow Display" with **resistive** touch (XPT2046) and an ST25DV16K on connector CN1 (wiring table below). Other boards: edit the pins at the top of the sketch.
+
+**Flash once:** Arduino IDE, board **ESP32 Dev Module**, ESP32 core 3.x (tested: 3.1.1), library **LovyanGFX** (tested: 1.2.7). The sketch fills about 96% of the default space; choose *Partition Scheme > Huge APP* for headroom.
+
+**Set up from any phone (iPhone or Android, no app):**
+1. The screen shows a QR code. Scan it to join the terminal's own Wi-Fi.
+2. Open `http://192.168.4.1` and enter the shop Wi-Fi (2.4 GHz), the website address (`https://...`), Merchant ID and password.
+3. The terminal restarts, asks you to calibrate the touch screen once, and shows the keypad.
+
+Hold **BOOT** for 3 seconds to open set-up again. If the screen is unreadable, change the display chip under *Screen looks wrong?*; the set-up Wi-Fi name and password are also printed on USB serial (115200 baud).
+
+The terminal keeps a sign-in token, not the password. Resetting the merchant's password in the website signs it out (do this if a terminal is lost).
+
+**Use:** type the amount, CHARGE, let the customer tap or scan. APPROVED offers *Undo* (10 minutes). If it shows UNKNOWN, check the cashier History before charging again.
+
+---
+
+# Reception card display + NFC (`kqcs-display`)
+
+**Bluetooth:** install the library **NimBLE-Arduino** 2.x (tested: 2.3.6) as well as LovyanGFX. In the website's sidebar press *Connect by Bluetooth*, choose `KQCs-Display-XXXX`, and type the 6-digit code shown on the display (first time only). Works in Chrome or Edge on Android, Windows, Mac and ChromeOS. **iPhone and iPad browsers do not support Web Bluetooth.** After reloading the page, press the button again. USB works as before.
 
 Shows the selected card on an upright **240 x 320** screen: **KQCs** and the customer's details on top, the QR code below, so the customer can scan it or photograph it,
 and (optionally) writes the card link to an **ST25DV16K** NFC tag so a phone can tap to open it.
@@ -8,7 +32,7 @@ hardware by me, so expect to adjust a pin or two on first start.
 
 ## How it works
 1. In the website, the browser draws the whole screen (KQCs, name, room, balance, expiry, QR; Arabic works) as a 240x320 black-and-white picture.
-2. It sends that picture to the ESP32 over USB (one text line, 921600 baud). The ESP32 shows it.
+2. It sends that picture to the ESP32 over Bluetooth or USB (one text line). The ESP32 shows it.
 3. If an ST25DV16K is connected, the ESP32 also writes the card link into the tag.
 4. The board answers `hello` with `{"device":"KQCS-DISPLAY", ...}`. That is how the website knows it is the right device.
 
@@ -23,7 +47,7 @@ Works in Chrome or Edge on a PC (Web Serial is not available in Safari/Firefox o
 
 ## Flash it (Arduino IDE)
 1. Install the ESP32 board package (Espressif, via Boards Manager). Select board **ESP32 Dev Module**.
-2. Library Manager -> install **LovyanGFX** (by lovyan03).
+2. Library Manager -> install **LovyanGFX** (by lovyan03) and **NimBLE-Arduino** 2.x (by h2zero).
 3. Open `firmware/kqcs-display/kqcs-display.ino` (keep the `.h` files next to it) -> Upload.
 4. The screen shows **KQCs / Ready for the next card**.
 

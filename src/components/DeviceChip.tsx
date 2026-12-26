@@ -73,7 +73,7 @@ export default function DeviceChip() {
   const { t } = useLang();
   const d = useDevice();
   const [setup, setSetup] = useState(false);
-  if (d.status === 'unsupported') return <p className="px-3 py-2 text-[11px] leading-snug text-white/40">{t('Card display: use Chrome or Edge on a PC to connect one.', 'شاشة البطاقة: استخدم Chrome أو Edge على الكمبيوتر للاتصال.')}</p>;
+  if (d.status === 'unsupported') return <p className="px-3 py-2 text-[11px] leading-snug text-white/40">{t('Card display: use Chrome or Edge (Android or PC) to connect one.', 'شاشة البطاقة: استخدم Chrome أو Edge (أندرويد أو الكمبيوتر) للاتصال.')}</p>;
   return (
     <div className="mx-1 mb-1 rounded-xl bg-white/5 p-2 text-xs text-white/80">
       <div className="flex items-center gap-2 font-semibold"><Cpu size={14} className={d.status === 'ready' ? 'text-emerald-300' : 'text-white/40'} />
@@ -87,9 +87,9 @@ export default function DeviceChip() {
         </div>
       </>)}
       {d.status === 'disconnected' && (<>
-        <button className="btn btn-sm mt-2 w-full" onClick={() => d.connect()}>{t('Connect display', 'توصيل الشاشة')}</button>
-        <button className="mt-1 w-full text-center text-[11px] text-white/50 underline" onClick={() => d.connect(true)}>{t('My device is not listed', 'جهازي غير ظاهر')}</button>
-        <p className="mt-1.5 hidden text-[11px] text-white/40 [@media(min-height:860px)]:block">{t('Once approved, it connects by itself whenever it is plugged in.', 'بعد الموافقة مرة واحدة يتصل تلقائياً عند توصيله.')}</p>
+        {d.canBle && <button className="btn btn-sm mt-2 w-full" onClick={() => d.connectBle()}>{t('Connect by Bluetooth', 'توصيل بالبلوتوث')}</button>}
+        {d.canUsb && <button className="btn btn-sm mt-2 w-full" onClick={() => d.connect()}>{t('Connect by USB', 'توصيل بكابل USB')}</button>}
+        {d.canUsb && <button className="mt-1 w-full text-center text-[11px] text-white/50 underline" onClick={() => d.connect(true)}>{t('My device is not listed', 'جهازي غير ظاهر')}</button>}
       </>)}
       {d.error && <p className="mt-2 text-[11px] text-amber-300">{d.error}</p>}
       {setup && <DisplaySetup onClose={() => setSetup(false)} />}

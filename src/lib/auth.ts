@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { waitUntil } from '@vercel/functions';
 import type { Prisma } from '@prisma/client';
 import { prisma } from './db';
-import { verifyStaffSession, verifyCashierSession } from './tokens';
+import { verifyStaffSession, verifyCashierSession, verifyTerminal } from './tokens';
 
 export type Role = 'ADMIN' | 'ACCOUNTANT' | 'STAFF';
 export type Session = { uid: string; name: string; role: Role };
@@ -66,8 +66,10 @@ export async function guard(roles: Role[]): Promise<{ s: Session; res?: undefine
   return { s };
 }
 
-export async function cashierGuard(): Promise<{ r: CashierMerchant; res?: undefined } | { res: NextResponse; r?: undefined }> {
-  const c = await verifyCashierSession(cookies().get('cashier')?.value);
+type MerchantGuard = { r: CashierMerchant; res?: undefined } | { res: NextResponse; r?: undefined };
+
+/** The merchant behind a signed session, unless disabled or signed out since (password reset bumps sessionVersion). */
+async function merchantGuard(c: { rid: string; sv: number } | null): Promise<MerchantGuard> {
   const bad = (m: string) => ({ res: NextResponse.json({ error: m }, { status: 401 }) });
   if (!c) return bad('Not signed in');
   const cached = getCached<CashierMerchant>(cashierCache, c.rid);
@@ -83,6 +85,14 @@ export async function cashierGuard(): Promise<{ r: CashierMerchant; res?: undefi
   }
   if (!r || !r.active || r.sessionVersion !== c.sv) return bad('Signed out. Please sign in again.');
   return { r };
+}
+
+export async function cashierGuard(): Promise<MerchantGuard> {
+  return merchantGuard(await verifyCashierSession(cookies().get('cashier')?.value));
+}
+
+export async function terminalGuard(req: Request): Promise<MerchantGuard> {
+  return merchantGuard(await verifyTerminal(req.headers.get('authorization')?.replace(/^Bearer /, '')));
 }
 
 export async function audit(actor: { name: string; role: string }, action: string, target?: string, details?: Prisma.InputJsonValue) {

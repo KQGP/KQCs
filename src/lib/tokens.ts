@@ -30,3 +30,10 @@ export async function verifyStaffSession(cookie?: string) {
   const p = await verify(cookie);
   return p && typeof p.uid === 'string' ? { uid: p.uid, role: String(p.role) } : null;
 }
+
+/** Cashier terminal (ESP32). A different claim name than the browser session, so one can't be used as the other. */
+export const signTerminal = (rid: string, sv: number) => sign({ trid: rid, sv }, '365d');
+export async function verifyTerminal(token?: string) {
+  const p = await verify(token);
+  return p && typeof p.trid === 'string' ? { rid: p.trid, sv: typeof p.sv === 'number' ? p.sv : 0 } : null;
+}
