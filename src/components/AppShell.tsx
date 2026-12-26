@@ -12,6 +12,12 @@ type Role = 'ADMIN' | 'ACCOUNTANT' | 'STAFF';
 export type Me = { name: string; role: Role; owner: boolean; org: string; emailEnabled: boolean; walletEnabled: boolean };
 type Item = { href: string; label: string; Icon: LucideIcon };
 
+/** Each section has its own colour (RGB); it drives `brand` for everything on that page. */
+const HUES: Record<string, string> = {
+  '/hotel': '91 61 245', '/erp': '29 90 216', '/erp/ledger': '15 118 110', '/erp/statements': '126 46 190', '/erp/invoices': '190 24 93', '/erp/payouts': '21 128 61',
+  '/admin/restaurants': '194 65 12', '/admin/companies': '3 105 161', '/admin/staff': '162 28 175', '/admin/audit': '71 85 105'
+};
+
 const MeCtx = createContext<Me | null>(null);
 /** Shared session info loaded once by AppShell so pages never duplicate /api/auth/me calls. */
 export const useMe = () => useContext(MeCtx);
@@ -39,19 +45,21 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const roleLabel = { ADMIN: t('Administrator', 'مدير'), ACCOUNTANT: t('Accountant', 'محاسب'), STAFF: t('Reception', 'استقبال') };
   const signOut = async () => { clearApiCache(); await fetch('/api/auth/logout', { method: 'POST' }); window.location.href = '/login'; };
 
+  const hue = Object.keys(HUES).filter((h) => path === h || path.startsWith(h + '/')).sort((a, b) => b.length - a.length)[0];
+
   const sidebar = (
-    <div className="flex h-full flex-col bg-ink text-white">
+    <div className="flex h-full flex-col overflow-hidden bg-ink text-white lg:rounded-[2rem]">
       <div className="flex items-center gap-3 px-5 py-5">
-        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-accent/60 bg-brand text-lg font-bold">{(me?.org ?? 'H').slice(0, 1)}</div>
+        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl rounded-br-md bg-accent text-ink text-lg font-bold">{(me?.org ?? 'H').slice(0, 1)}</div>
         <div className="min-w-0"><div className="truncate font-bold leading-tight">{me?.org ?? '…'}</div><div className="text-xs text-white/60">{APP_NAME}</div></div>
       </div>
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
         {groups.filter((g) => me && g.roles.includes(me.role)).map((g) => (
           <div key={g.label}>
-            <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-white/40">{g.label}</div>
+            <div className="px-3 pb-1 text-xs font-medium text-white/50">{g.label}</div>
             {g.items.map(({ href, label, Icon }) => {
               const on = href === '/erp' ? path === '/erp' : path === href || path.startsWith(href + '/');
-              return <Link key={href} href={href} prefetch aria-current={on ? 'page' : undefined} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${on ? 'bg-white/12 text-white' : 'text-white/70 hover:bg-white/8 hover:text-white'}`}><Icon size={18} className={on ? 'text-accent' : ''} />{label}</Link>;
+              return <Link key={href} href={href} prefetch aria-current={on ? 'page' : undefined} className={`flex items-center gap-3 rounded-full p-1.5 pe-3 text-sm font-medium transition ${on ? 'bg-white text-ink' : 'text-white/75 hover:bg-white/10 hover:text-white'}`}><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white" style={{ background: `rgb(${HUES[href]})` }}><Icon size={16} /></span>{label}</Link>;
             })}
           </div>
         ))}
@@ -68,10 +76,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <MeCtx.Provider value={me}>
-      <div className="min-h-screen lg:flex">
-        <aside className="no-print sticky top-0 hidden h-screen w-64 shrink-0 lg:block">{sidebar}</aside>
+      <div className="min-h-screen lg:flex" style={hue ? ({ '--brand': HUES[hue] } as React.CSSProperties) : undefined}>
+        <aside className="no-print sticky top-0 hidden h-screen w-72 shrink-0 p-3 lg:block">{sidebar}</aside>
         <header className="no-print sticky top-0 z-30 flex items-center justify-between bg-ink px-4 py-3 text-white lg:hidden">
-          <div className="flex items-center gap-2 font-bold"><span className="grid h-8 w-8 place-items-center rounded-lg border border-accent/60 bg-brand text-sm">{(me?.org ?? 'H').slice(0, 1)}</span>{me?.org ?? ''}</div>
+          <div className="flex items-center gap-2 font-bold"><span className="grid h-8 w-8 place-items-center rounded-xl rounded-br-sm bg-accent text-ink text-sm">{(me?.org ?? 'H').slice(0, 1)}</span>{me?.org ?? ''}</div>
           <button aria-label="Menu" onClick={() => setOpen(true)} className="rounded-lg p-2 hover:bg-white/10"><Menu size={22} /></button>
         </header>
         {open && (

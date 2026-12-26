@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useLang, LangToggle } from '@/components/Lang';
+import { QrCode, Wallet } from 'lucide-react';
 import { Field } from '@/components/ui';
 
 export default function Login() {
@@ -20,10 +21,13 @@ export default function Login() {
 
   return (
     <main className="grid min-h-screen lg:grid-cols-2">
-      <section className="hidden bg-ink p-12 text-white lg:flex lg:flex-col lg:justify-between">
-        <div className="grid h-12 w-12 place-items-center rounded-xl border border-accent/60 bg-brand text-2xl font-bold">K</div>
-        <div><h1 className="text-4xl font-bold leading-tight tracking-tight">{t('Credit, settled\nwithout paper.', 'رصيد يُسوّى\nبلا أوراق.')}</h1><p className="mt-4 max-w-sm text-white/60">{t('Issue prepaid credit at the front desk, let guests spend it by QR at partner merchants, and settle every month from one ledger.', 'أصدر رصيداً مسبق الدفع من الاستقبال، ودع الضيوف ينفقونه بالرمز لدى التجار الشركاء، وسوِّ الحسابات شهرياً من سجل واحد.')}</p></div>
-        <div className="h-1 w-16 rounded bg-accent" />
+      <section className="hidden grid-cols-2 grid-rows-[1.6fr_1fr] gap-3 p-3 lg:grid">
+        <div className="col-span-2 flex flex-col justify-between rounded-[2rem] bg-brand p-10 text-white">
+          <div className="grid h-14 w-14 place-items-center rounded-2xl rounded-br-md bg-accent text-2xl font-bold text-ink">K</div>
+          <div><h1 className="whitespace-pre-line text-5xl font-bold leading-tight">{t('Credit, settled\nwithout paper.', 'رصيد يُسوّى\nبلا أوراق.')}</h1><p className="mt-4 max-w-md text-white/80">{t('Issue prepaid credit at the front desk, let guests spend it by QR at partner merchants, and settle every month from one ledger.', 'أصدر رصيداً مسبق الدفع من الاستقبال، ودع الضيوف ينفقونه بالرمز لدى التجار الشركاء، وسوِّ الحسابات شهرياً من سجل واحد.')}</p></div>
+        </div>
+        <div aria-hidden="true" className="grid place-items-center rounded-[2rem] rounded-tr-[7rem] bg-accent text-ink"><QrCode size={88} strokeWidth={1.4} /></div>
+        <div aria-hidden="true" className="grid place-items-center rounded-[2rem] rounded-bl-[7rem] bg-ink text-white"><Wallet size={88} strokeWidth={1.4} /></div>
       </section>
       <section className="flex flex-col justify-center p-6 sm:p-12">
         <div className="mx-auto w-full max-w-sm space-y-5">

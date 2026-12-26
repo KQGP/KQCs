@@ -25,19 +25,3 @@ export async function statementLines(kind: 'company' | 'restaurant', id: string,
 }
 
 export const sumLines = (lines: { amount: string }[]) => lines.reduce((s, l) => s.plus(l.amount), D(0));
-
-/** What was owed to a merchant at a given moment: all net purchases up to then minus all payouts up to then. */
-export async function restaurantOwedAt(id: string, at: Date) {
-  const [row] = await prisma.$queryRaw<{ s: Prisma.Decimal | null }[]>(Prisma.sql`
-    SELECT
-      (SELECT COALESCE(SUM(CASE WHEN type = 'REVERSAL' THEN -amount ELSE amount END), 0)
-       FROM transactions
-       WHERE restaurant_id = ${id}::uuid AND status = 'APPROVED' AND type IN ('REDEMPTION', 'REVERSAL') AND created_at <= ${at})
-      -
-      (SELECT COALESCE(SUM(amount), 0)
-       FROM settlements
-       WHERE restaurant_id = ${id}::uuid AND created_at <= ${at})
-      AS s
-  `);
-  return D(row?.s ?? 0);
-}
