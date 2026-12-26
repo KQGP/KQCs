@@ -219,33 +219,36 @@ export default function Hotel() {
       </section>
 
       {issued && (
-        <Modal title={`${t('Pass ready', 'البطاقة جاهزة')} · ${issued.guest}`} onClose={() => setIssued(null)}>
-          <div className="space-y-3 text-center">
+        <Modal wide title={`${t('Pass ready', 'البطاقة جاهزة')} · ${issued.guest}`} onClose={() => setIssued(null)}>
+          <div className="grid items-center gap-3 text-center md:grid-cols-2">
+            <div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={issued.qr} alt="QR" className="mx-auto h-64 w-64" />
+            <img src={issued.qr} alt="QR" className="mx-auto aspect-square w-[min(16rem,40vh)]" />
             <p className="text-sm text-ink/70">{t('The guest scans this with their phone camera to open their card.', 'يمسح الضيف الرمز بكاميرا هاتفه لفتح بطاقته.')}</p>
+            </div>
             <SendPanel target={{ room: issued.room, id: issued.id, token: issued.token, url: issued.url, guest: issued.guest, balance: issued.balance, expiresAt: issued.expiresAt, phone: issued.phone, email: issued.email }} org={me?.org ?? ''} emailEnabled={!!me?.emailEnabled} onSaved={load} />
           </div>
         </Modal>
       )}
 
       {sel && selInfo && (
-        <Modal wide title={sel.wallet.guestName} onClose={() => setSel(null)}>
-          <div className="space-y-4">
+        <Modal xl title={sel.wallet.guestName} onClose={() => setSel(null)}>
+          <div className="grid items-start gap-4 lg:grid-cols-3">
+            <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm text-ink/70">{sel.wallet.company} · {sel.wallet.roomOrRef}</div><Badge tone={selInfo[0]}>{selInfo[1]}</Badge></div>
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div className="text-4xl font-bold tabular-nums">{sel.wallet.balance}<span className="ms-2 text-base font-medium text-ink/50">/ {sel.wallet.initial} SAR</span></div>
               <div className="text-sm text-ink/60">{t('Expires', 'ينتهي')}: {dt(sel.wallet.expiresAt)}</div>
             </div>
-            <div className="grid gap-4 sm:grid-cols-[auto_1fr]">
+            <div className="space-y-2">
               <div className="text-center">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={selQr} alt="QR" className="mx-auto h-52 w-52 rounded-xl border border-ink/10" />
+                <img src={selQr} alt="QR" className="mx-auto aspect-square w-[min(13rem,30vh)] rounded-xl border border-ink/10" />
                 <p className="mx-auto mt-1 max-w-[13rem] text-xs text-ink/50">{t('Guest scans to open their card, or cashier scans for payment.', 'يمسحه الضيف لفتح بطاقته أو الكاشير للدفع.')}</p>
               </div>
               <div className="space-y-3">
                 {canAct && (
-                  <div className="flex flex-wrap gap-2 pt-1">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {sel.wallet.status === 'ACTIVE' && <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'TOPUP')}><Plus size={14} />{t('Top up', 'شحن')}</button>}
                     <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'EXTEND')}><CalendarPlus size={14} />{t('Extend', 'تمديد')}</button>
                     {sel.wallet.status === 'ACTIVE' && <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'STOP')}><PauseCircle size={14} />{t('Stop card', 'إيقاف')}</button>}
@@ -256,12 +259,13 @@ export default function Hotel() {
                 )}
               </div>
             </div>
+            </div>
 
             <SendPanel target={{ room: sel.wallet.roomOrRef, id: sel.wallet.id, token: sel.wallet.token, url: sel.url, guest: sel.wallet.guestName, balance: sel.wallet.balance, expiresAt: sel.wallet.expiresAt, phone: sel.wallet.phone, email: sel.wallet.email }} org={me?.org ?? ''} emailEnabled={!!me?.emailEnabled} onSaved={() => { load(); openRecord(sel.wallet.id); }} />
 
             <div>
               <h3 className="mb-2 text-sm font-bold">{t('History', 'السجل')}</h3>
-              <ul className="divide-y divide-ink/10 rounded-xl border border-ink/10">
+              <ul className="divide-y divide-ink/10 rounded-xl border border-ink/10 lg:max-h-[min(24rem,calc(100vh-13rem))] lg:overflow-y-auto">
                 {sel.transactions.map((x) => (
                   <li key={x.id} className="flex items-start justify-between gap-3 p-3 text-sm">
                     <div className="min-w-0">

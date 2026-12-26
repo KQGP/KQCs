@@ -86,7 +86,7 @@ export default function SendPanel({ target, org, emailEnabled, onSaved }: { targ
           {!emailEnabled && <p className="mt-1 text-xs text-warn">{t('Email sending is not set up yet (SMTP settings).', 'إرسال البريد غير مفعّل بعد (إعدادات SMTP).')}</p>}</div>
       </div>
       {changed && <label className="flex items-center gap-2 text-xs"><input type="checkbox" className="h-4 w-4 accent-brand" checked={save} onChange={(ev) => setSave(ev.target.checked)} />{t('Save these as the guest’s contact', 'حفظها كبيانات تواصل للضيف')}</label>}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-1.5 [&>*]:!px-3 [&>*]:!py-2">
         <BusyButton busy={busy} onClick={send}><Send size={16} />{t('Send', 'إرسال')}</BusyButton>
         {dev.status === 'ready' && <button type="button" className="btn-ghost" onClick={showOnDisplay}><Monitor size={16} />{t('Show on display', 'عرض على الشاشة')}</button>}
         {canShare && <button type="button" className="btn-ghost" onClick={share}><Share2 size={16} />{t('Share image', 'مشاركة الصورة')}</button>}

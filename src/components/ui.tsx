@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { Loader2, X } from 'lucide-react';
 import { useLang } from './Lang';
 
-export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, wide, xl }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; xl?: boolean }) {
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', h);
@@ -12,7 +12,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   return (
     <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[60] flex items-end justify-center overflow-y-auto bg-ink/50 sm:items-start sm:p-4"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`w-full ${wide ? 'sm:max-w-2xl' : 'sm:max-w-md'} max-h-[92vh] overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:my-10 sm:rounded-2xl`}>
+      <div className={`w-full ${xl ? 'sm:max-w-5xl sm:!my-2' : wide ? 'sm:max-w-2xl' : 'sm:max-w-md'} max-h-[92vh] overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:my-10 sm:rounded-2xl`}>
         <div className="mb-4 flex items-start justify-between gap-3">
           <h2 className="text-lg font-bold">{title}</h2>
           <button aria-label="Close" onClick={onClose} className="btn-ghost btn-sm !p-1.5"><X size={16} /></button>
