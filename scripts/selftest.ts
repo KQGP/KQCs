@@ -39,7 +39,8 @@ const ok = (name: string, cond: boolean, extra = '') => { if (!cond) failed++; c
   const google = await import('../src/lib/google');
   const { googleSaveUrl, dynamicFields, objectBody, saveJwt, googlePatch, http } = google;
   const token = await signPassToken(crypto.randomUUID(), 12);
-  const wallet: any = { id: 'x', passToken: token, serialNumber: crypto.randomUUID(), guestName: 'محمد عبدالرحمن بن عبدالله العتيبي الكبير', status: 'ACTIVE', currentBalance: '75', expiresAt: new Date(Date.now() + 7 * 864e5), createdAt: new Date() };
+  const { scanCode, readScanCode } = await import('../src/lib/scancode');
+  const wallet: any = { id: '11111111-2222-3333-4444-555555555555', qrVersion: 1, passToken: token, serialNumber: crypto.randomUUID(), guestName: 'محمد عبدالرحمن بن عبدالله العتيبي الكبير', status: 'ACTIVE', currentBalance: '75', expiresAt: new Date(Date.now() + 7 * 864e5), createdAt: new Date() };
   const company = 'شركة الإنشاءات والمقاولات المتحدة المحدودة جداً';
   const calls: { url: string; method: string; data: any }[] = [];
   let existing = false;
@@ -60,14 +61,18 @@ const ok = (name: string, cond: boolean, extra = '') => { if (!cond) failed++; c
   ok('Google JWT claims', payload.iss === 'wallet@my-project.iam.gserviceaccount.com' && payload.aud === 'google' && payload.typ === 'savetowallet' && payload.origins[0] === process.env.APP_URL);
   ok('first save: creates class then pass', calls.length === 2 && calls[0].url.endsWith('/genericClass') && calls[1].url.endsWith('/genericObject') && calls[1].method === 'POST');
   const body = calls[1].data;
-  ok('stored pass has QR, balance, expiry, link, state', body.barcode.value === token && body.barcode.type === 'QR_CODE' && body.textModulesData[0].body === 'SAR 75.00' && !!body.validTimeInterval.end.date && body.state === 'ACTIVE' && body.linksModuleData.uris[0].uri === `${process.env.APP_URL}/pass/${token}`);
+  const code = scanCode(wallet.id, 1), read = readScanCode(code);
+  ok('card QR is a short code, not a link', code.length === 38 && !code.includes('/') && !code.includes(token));
+  ok('card code names its card and dies when the QR is replaced', read?.walletId === wallet.id && read!.matches(1) && !read!.matches(2));
+  ok('tampered or foreign codes are refused', !readScanCode(code.slice(0, -1) + (code.endsWith('A') ? 'B' : 'A'))?.matches(1) && readScanCode('KQ.abc') === null);
+  ok('stored pass has QR, balance, expiry, link, state', body.barcode.value === scanCode(wallet.id, wallet.qrVersion) && body.barcode.type === 'QR_CODE' && body.textModulesData[0].body === 'SAR 75.00' && !!body.validTimeInterval.end.date && body.state === 'ACTIVE' && body.linksModuleData.uris[0].uri === `${process.env.APP_URL}/pass/${token}`);
   ok('stored pass ids', body.id === `3388000000012345678.${wallet.serialNumber}` && body.classId === '3388000000012345678.kqcs_card' && body.header.defaultValue.value.length <= 30);
   calls.length = 0; existing = true;
   url = await googleSaveUrl(wallet, company);
   ok('pass already exists: it is refreshed (PATCH), not duplicated', calls.map((c) => c.method).join() === 'POST,POST,PATCH' && url.startsWith('https://pay.google.com/gp/v/save/'));
   calls.length = 0;
   await googlePatch(wallet, company);
-  ok('live update sends balance + QR via PATCH', calls.length === 1 && calls[0].method === 'PATCH' && calls[0].data.textModulesData[0].body === 'SAR 75.00' && calls[0].data.barcode.value === token);
+  ok('live update sends balance + QR via PATCH', calls.length === 1 && calls[0].method === 'PATCH' && calls[0].data.textModulesData[0].body === 'SAR 75.00' && calls[0].data.barcode.value === scanCode(wallet.id, wallet.qrVersion));
   http.request = (async () => { throw { response: { status: 404 } }; }) as any;
   let threw = false; try { await googlePatch(wallet, company); } catch { threw = true; }
   ok('live update ignores "not saved yet" (404)', !threw);
@@ -76,7 +81,7 @@ const ok = (name: string, cond: boolean, extra = '') => { if (!cond) failed++; c
   ok('live update reports real errors (403)', threw);
   ok('stopped pass shows inactive', dynamicFields({ ...wallet, status: 'SUSPENDED' }, 'C').state === 'INACTIVE');
   ok('expired pass shows expired', dynamicFields({ ...wallet, expiresAt: new Date(Date.now() - 1000) }, 'C').state === 'EXPIRED');
-  ok('replaced QR is what the wallet receives', objectBody({ ...wallet, passToken: t2 }, 'C').barcode.value === t2);
+  ok('replaced QR is what the wallet receives', objectBody({ ...wallet, passToken: t2, qrVersion: 2 }, 'C').barcode.value === scanCode(wallet.id, 2));
   void saveJwt;
 
   // ---- email ----
@@ -114,9 +119,9 @@ const ok = (name: string, cond: boolean, extra = '') => { if (!cond) failed++; c
   ok('QR is drawn with whole-pixel modules (4px for a typical card link)', qrLayout(53).scale === 4 && qrLayout(49).scale === 4 && qrLayout(57).scale === 3);
   ok('QR too big for the display is refused', (() => { try { qrLayout(121); return false; } catch { return true; } })());
   const { orgName, APP_NAME } = await import('../src/lib/brand');
-  delete process.env.ORG_NAME; process.env.HOTEL_NAME = 'GT';
-  ok('old HOTEL_NAME setting still names the organisation', orgName() === 'GT' && APP_NAME === 'KQCs');
-  delete process.env.HOTEL_NAME; ok('default organisation name is the app name', orgName() === 'KQCs');
+  process.env.ORG_NAME = 'Something else';
+  ok('the app is always named KQCs', orgName() === 'KQCs' && APP_NAME === 'KQCs');
+  delete process.env.ORG_NAME;
 
   // ---- the site address (nothing is stored in the database; it is built from the setting) ----
   const { appUrl } = await import('../src/lib/brand');

@@ -6,6 +6,7 @@ import { verifyPassToken } from '@/lib/tokens';
 import { googleConfigured } from '@/lib/google';
 import { fmt } from '@/lib/money';
 import PassCard from './PassCard';
+import { scanCode } from '@/lib/scancode';
 import { appUrl, orgName } from '@/lib/brand';
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +15,8 @@ const loadPass = cache(async (token: string) =>
   prisma.guestWallet.findUnique({
     where: { passToken: token },
     select: {
+      id: true,
+      qrVersion: true,
       passToken: true,
       guestName: true,
       roomOrRef: true,
@@ -60,7 +63,7 @@ export default async function PassPage({ params }: { params: { pass_token: strin
   const w = await loadPass(params.pass_token);
   if (!w) notFound(); // also the case for a QR that reception replaced
   const base = appUrl();
-  const qrValue = base ? `${base}/pass/${w.passToken}` : w.passToken;
+  const qrValue = scanCode(w.id, w.qrVersion);
   return (
     <PassCard
       token={w.passToken}

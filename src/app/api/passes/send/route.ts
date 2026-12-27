@@ -7,6 +7,7 @@ import { buildPassEmail, emailConfigured, sendMail } from '@/lib/mailer';
 import { googleConfigured } from '@/lib/google';
 import { fmt } from '@/lib/money';
 import { appUrl, orgName } from '@/lib/brand';
+import { scanCode } from '@/lib/scancode';
 export const runtime = 'nodejs';
 
 /**
@@ -32,8 +33,7 @@ export async function POST(req: Request) {
     const to = cleanEmail(b.to);
     if (!isEmail(to)) throw new Error('That email address does not look valid');
     const base = appUrl();
-    const cardUrl = base ? `${base}/pass/${w.passToken}` : '';
-    const qr = await QRCode.toBuffer(cardUrl || w.passToken, { width: 600, margin: 2, errorCorrectionLevel: 'M', type: 'png' });
+    const qr = await QRCode.toBuffer(scanCode(w.id, w.qrVersion), { width: 600, margin: 2, errorCorrectionLevel: 'M', type: 'png' });
     const msg = buildPassEmail({
       to, org: orgName(), guest: w.guestName, company: w.company.name, balance: fmt(w.currentBalance), expiresAt: w.expiresAt,
       cardUrl: `${base}/pass/${w.passToken}`, walletUrl: googleConfigured() ? `${base}/api/passes/${w.passToken}/google` : undefined, qr

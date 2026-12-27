@@ -3,6 +3,7 @@ import { GoogleAuth } from 'google-auth-library';
 import type { GuestWallet } from '@prisma/client';
 import { fmt } from './money';
 import { appUrl, orgName } from './brand';
+import { scanCode } from './scancode';
 
 export const googleConfigured = () => !!(process.env.GOOGLE_SERVICE_ACCOUNT_JSON && process.env.GOOGLE_WALLET_ISSUER_ID);
 const creds = () => JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON!) as { client_email: string; private_key: string };
@@ -32,7 +33,7 @@ export function dynamicFields(w: GuestWallet, companyName: string) {
     state,
     header: loc(cut(w.guestName, 30)),
     subheader: loc(cut(companyName, 30)),
-    barcode: { type: 'QR_CODE', value: w.passToken },
+    barcode: { type: 'QR_CODE', value: scanCode(w.id, w.qrVersion) },
     textModulesData: [
       { id: 'balance', header: 'BALANCE', body: `SAR ${fmt(w.currentBalance)}` },
       { id: 'valid', header: 'VALID UNTIL', body: when(w.expiresAt) }

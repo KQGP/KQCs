@@ -5,6 +5,7 @@ import { D, fmt } from './money';
 import { signPassToken, verifyPassToken } from './tokens';
 import { invalidateCashierCache } from './auth';
 import { syncWallets } from './wallet-sync';
+import { readScanCode } from './scancode';
 
 const TX = { maxWait: 10_000, timeout: 20_000 }; // roomy limits: the pooler adds latency to every statement
 
@@ -26,17 +27,19 @@ export async function redeem(p: { token: string; amount: string; idempotencyKey:
   const token = extractToken(p.token);
   const amt = (() => { try { return D(p.amount); } catch { return D(0); } })();
   if (!amt.gt(0) || amt.decimalPlaces() > 2) return { status: 'DECLINED', amount: p.amount, balanceAfter: null, reason: 'Invalid amount' };
-  const parsed = await verifyPassToken(token);
-  if (!parsed) return { status: 'DECLINED', amount: fmt(amt), balanceAfter: null, reason: 'Invalid pass (bad signature)' };
+  const scan = readScanCode(token); // the short code on the customer's card page
+  const parsed = scan ? null : await verifyPassToken(token); // a card link, or an older QR
+  if (!scan && !parsed) return { status: 'DECLINED', amount: fmt(amt), balanceAfter: null, reason: 'Invalid pass (bad signature)' };
 
   const res = await prisma.$transaction(async (tx): Promise<RedeemResult> => {
     // Row lock: concurrent scans of the same pass queue up here.
-    const rows = await tx.$queryRaw<LockedRow[]>`
+    const match = scan ? Prisma.sql`id = ${scan.walletId}::uuid` : Prisma.sql`serial_number = ${parsed!.sn}`;
+    const rows = await tx.$queryRaw<LockedRow[]>(Prisma.sql`
       SELECT id, guest_name, current_balance, status::text AS status, expires_at, qr_version, stop_reason
-      FROM guest_wallets WHERE serial_number = ${parsed.sn} FOR UPDATE`;
+      FROM guest_wallets WHERE ${match} FOR UPDATE`);
     const w = rows[0];
     if (!w) return { status: 'DECLINED', amount: fmt(amt), balanceAfter: null, reason: 'Pass not found' };
-    if (w.qr_version !== parsed.v) return { status: 'DECLINED', amount: fmt(amt), balanceAfter: null, guestName: w.guest_name, reason: 'This QR code was replaced. Ask the guest for the new one.' };
+    if (scan ? !scan.matches(w.qr_version) : w.qr_version !== parsed!.v) return { status: 'DECLINED', amount: fmt(amt), balanceAfter: null, guestName: w.guest_name, reason: 'This QR code was replaced. Ask the guest for the new one.' };
 
     // Idempotency check happens AFTER the lock so duplicate concurrent requests see the first one's row.
     const dup = await tx.transaction.findUnique({ where: { idempotencyKey: p.idempotencyKey } });
