@@ -14,13 +14,13 @@ export async function GET() {
   const g = await cashierGuard(); if (g.res) return g.res;
   const [res] = await prisma.$queryRaw<PayRow[]>(Prisma.sql`
     SELECT
-      (SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE restaurant_id = ${g.r.id}::uuid) AS paid_total,
+      (SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE restaurant_id = ${g.r.id}::uuid AND voided_at IS NULL) AS paid_total,
       (
         SELECT COALESCE(json_agg(x ORDER BY x.number DESC), '[]'::json)
         FROM (
           SELECT id::text AS id, number, created_at AS at, amount, note
           FROM settlements
-          WHERE restaurant_id = ${g.r.id}::uuid
+          WHERE restaurant_id = ${g.r.id}::uuid AND voided_at IS NULL
           ORDER BY number DESC
           LIMIT 200
         ) x

@@ -21,6 +21,7 @@ type OverviewRow = {
   receivables: Prisma.Decimal | string | number;
   receivables_count: number;
   invoiced: Prisma.Decimal | string | number;
+  unbilled: Prisma.Decimal | string | number;
   series: { k: string; net: number; purchases: number }[];
   top_restaurants: { name: string; net: number; purchases: number }[];
   top_companies: { name: string; net: number; purchases: number }[];
@@ -107,10 +108,11 @@ export async function GET(req: Request) {
         l.total AS liability,
         l.paused AS paused_credit,
         (SELECT COALESCE(SUM(payable_balance), 0) FROM restaurants) AS payable,
-        (SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE created_at >= ${start} AND created_at <= ${end}) AS paid_out,
+        (SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE voided_at IS NULL AND created_at >= ${start} AND created_at <= ${end}) AS paid_out,
         (SELECT COALESCE(SUM(total), 0) FROM invoices WHERE status = 'ISSUED') AS receivables,
         (SELECT COUNT(*)::int FROM invoices WHERE status = 'ISSUED') AS receivables_count,
         (SELECT COALESCE(SUM(total), 0) FROM invoices WHERE status <> 'VOID' AND created_at >= ${start} AND created_at <= ${end}) AS invoiced,
+        (SELECT COALESCE(SUM(debit - credit), 0) FROM journal_lines WHERE account_code = '1150') AS unbilled,
         s.rows AS series,
         tr.rows AS top_restaurants,
         tc.rows AS top_companies
@@ -145,6 +147,7 @@ export async function GET(req: Request) {
       receivables: n(row?.receivables),
       receivablesCount: n(row?.receivables_count),
       invoiced: n(row?.invoiced),
+      unbilled: n(row?.unbilled),
       points, byMonth,
       topRestaurants: topRestaurants.map((r) => ({ name: r.name, net: n(r.net), purchases: n(r.purchases) })),
       topCompanies: topCompanies.map((r) => ({ name: r.name, net: n(r.net), purchases: n(r.purchases) }))

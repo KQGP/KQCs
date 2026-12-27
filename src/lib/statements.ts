@@ -25,3 +25,20 @@ export async function statementLines(kind: 'company' | 'restaurant', id: string,
 }
 
 export const sumLines = (lines: { amount: string }[]) => lines.reduce((s, l) => s.plus(l.amount), D(0));
+
+/** Everything a company has not been billed for, up to `end`. A purchase reversed before billing nets to nothing. */
+export async function unbilledItems(companyId: string, end: Date, db: Prisma.TransactionClient = prisma) {
+  const rows = await db.$queryRaw<{ id: string; created_at: Date; guest_name: string; room_or_ref: string; restaurant: string; type: string; amount: Prisma.Decimal; cancels: string | null }[]>(Prisma.sql`
+    SELECT t.id::text AS id, t.created_at, w.guest_name, w.room_or_ref, r.name AS restaurant, t.type::text AS type, t.amount, t.reverses_id::text AS cancels
+    FROM transactions t JOIN guest_wallets w ON w.id = t.wallet_id JOIN restaurants r ON r.id = t.restaurant_id
+    WHERE w.company_id = ${companyId}::uuid AND t.status = 'APPROVED' AND t.type IN ('REDEMPTION', 'REVERSAL') AND t.created_at <= ${end}
+      AND NOT EXISTS (SELECT 1 FROM billed_transactions b WHERE b.transaction_id = t.id)
+    ORDER BY t.created_at`);
+  const open = new Set(rows.map((r) => r.id));
+  const netted = new Set(rows.filter((r) => r.cancels && open.has(r.cancels)).flatMap((r) => [r.id, r.cancels!]));
+  const lines: Line[] = rows.filter((r) => !netted.has(r.id)).map((r) => ({
+    id: r.id, at: r.created_at, guest: r.guest_name, room: r.room_or_ref, restaurant: r.restaurant,
+    kind: r.type === 'REVERSAL' ? 'Reversal' : 'Purchase', amount: fmt(r.type === 'REVERSAL' ? D(r.amount).neg() : r.amount)
+  }));
+  return { ids: rows.map((r) => r.id), lines, total: sumLines(lines) };
+}

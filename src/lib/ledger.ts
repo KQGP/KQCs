@@ -125,14 +125,15 @@ export async function reverseTransaction(p: { txId: string; actor: string; resta
     if (p.windowMinutes && Date.now() - orig.createdAt.getTime() > p.windowMinutes * 60_000) throw new Error(`Undo is only possible within ${p.windowMinutes} minutes. Ask reception to void it.`);
 
     // Same lock order as redeem: wallet first, then restaurant.
-    const wr = await tx.$queryRaw<{ current_balance: Prisma.Decimal; status: string; expires_at: Date }[]>`SELECT current_balance, status::text AS status, expires_at FROM guest_wallets WHERE id = ${orig.walletId}::uuid FOR UPDATE`;
+    const wr = await tx.$queryRaw<{ current_balance: Prisma.Decimal; status: string; stop_reason: string | null; expires_at: Date }[]>`SELECT current_balance, status::text AS status, stop_reason, expires_at FROM guest_wallets WHERE id = ${orig.walletId}::uuid FOR UPDATE`;
     const rr = await tx.$queryRaw<{ payable_balance: Prisma.Decimal }[]>`SELECT payable_balance FROM restaurants WHERE id = ${orig.restaurantId}::uuid FOR UPDATE`;
     const w = wr[0], r = rr[0];
     if (!w || !r) throw new Error('Charge not found');
     if (await tx.transaction.findUnique({ where: { reversesId: orig.id } })) throw new Error('This charge was already reversed');
     if (D(r.payable_balance).lt(orig.amount)) throw new Error('The partner has already been paid for this amount. Correct it with accounting.');
 
-    const live = w.status === 'ACTIVE' && w.expires_at.getTime() > Date.now();
+    // A stopped coupon keeps its balance, so it gets the money back. Cancelled and expired ones do not.
+    const live = w.status !== 'EXPIRED' && w.stop_reason !== 'CANCELLED' && w.expires_at.getTime() > Date.now();
     const newBal = live ? D(w.current_balance).plus(orig.amount) : D(w.current_balance);
     if (live) await tx.guestWallet.update({ where: { id: orig.walletId }, data: { currentBalance: newBal, updatedAt: new Date() } });
     await tx.restaurant.update({ where: { id: orig.restaurantId }, data: { payableBalance: { decrement: orig.amount } } });
@@ -164,6 +165,25 @@ export async function replaceQr(walletId: string): Promise<string> {
   return token;
 }
 
+/** Refuses new credit for a disabled company, or beyond its limit of unspent credit (0 = no limit). Locks the company. */
+export async function assertCreditRoom(tx: Prisma.TransactionClient, companyId: string, amt: Prisma.Decimal) {
+  const locked = await tx.$queryRaw<{ credit_limit: Prisma.Decimal; active: boolean }[]>`SELECT credit_limit, active FROM companies WHERE id = ${companyId}::uuid FOR UPDATE`;
+  if (!locked[0]) throw new Error('Select a company from the list');
+  if (!locked[0].active) throw new Error('This company is disabled');
+  const limit = D(locked[0].credit_limit);
+  if (!limit.gt(0)) return;
+  const agg = await tx.guestWallet.aggregate({
+    where: {
+      companyId,
+      expiresAt: { gt: new Date() },
+      OR: [{ status: 'ACTIVE' }, { status: 'SUSPENDED', OR: [{ stopReason: null }, { stopReason: { not: 'CANCELLED' } }] }]
+    },
+    _sum: { currentBalance: true }
+  });
+  const outstanding = D(agg._sum.currentBalance ?? 0);
+  if (outstanding.plus(amt).gt(limit)) throw new Error(`Company credit limit exceeded (unspent ${fmt(outstanding)} of ${fmt(limit)} SAR)`);
+}
+
 export async function createPass(p: { companyId: string; guestName: string; roomOrRef: string; amount: string; expiresAt: Date; actor: string; phone?: string | null; email?: string | null }) {
   const amt = D(p.amount);
   if (!amt.gt(0) || amt.decimalPlaces() > 2) throw new Error('Enter a valid amount');
@@ -172,25 +192,7 @@ export async function createPass(p: { companyId: string; guestName: string; room
   const token = await signPassToken(serial, 1);
 
   return prisma.$transaction(async (tx) => {
-    const locked = await tx.$queryRaw<{ credit_limit: Prisma.Decimal; active: boolean }[]>`SELECT credit_limit, active FROM companies WHERE id = ${p.companyId}::uuid FOR UPDATE`;
-    if (!locked[0]) throw new Error('Select a company from the list');
-    if (!locked[0].active) throw new Error('This company is disabled');
-    const limit = D(locked[0].credit_limit);
-    if (limit.gt(0)) {
-      const agg = await tx.guestWallet.aggregate({
-        where: {
-          companyId: p.companyId,
-          expiresAt: { gt: new Date() },
-          OR: [
-            { status: 'ACTIVE' },
-            { status: 'SUSPENDED', OR: [{ stopReason: null }, { stopReason: { not: 'CANCELLED' } }] }
-          ]
-        },
-        _sum: { currentBalance: true }
-      });
-      const outstanding = D(agg._sum.currentBalance ?? 0);
-      if (outstanding.plus(amt).gt(limit)) throw new Error(`Company credit limit exceeded (unspent ${fmt(outstanding)} of ${fmt(limit)} SAR)`);
-    }
+    await assertCreditRoom(tx, p.companyId, amt);
     const w = await tx.guestWallet.create({
       data: { passToken: token, serialNumber: serial, guestName: p.guestName, roomOrRef: p.roomOrRef, companyId: p.companyId, initialBalance: amt, currentBalance: amt, expiresAt: p.expiresAt, phone: p.phone ?? null, email: p.email ?? null }
     });

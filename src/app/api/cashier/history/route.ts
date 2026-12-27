@@ -1,3 +1,4 @@
+import { csvCell } from '@/lib/csv';
 import { hideBalance } from '@/lib/money';
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
@@ -8,7 +9,6 @@ import { fmt } from '@/lib/money';
 export const dynamic = 'force-dynamic';
 const PAGE = 40;
 const UNDO_MINUTES = 10;
-const csvCell = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 type HistRow = {
   purchases: number;

@@ -1,3 +1,4 @@
+import { csvCell } from '@/lib/csv';
 import { NextResponse } from 'next/server';
 import { Prisma, type TxStatus, type TxType } from '@prisma/client';
 import { prisma } from '@/lib/db';
@@ -7,7 +8,6 @@ import { fmt } from '@/lib/money';
 export const dynamic = 'force-dynamic';
 const PAGE = 50;
 const TYPES = ['ISSUANCE', 'REDEMPTION', 'REVERSAL', 'EXPIRY_VOID'];
-const csvCell = (v: unknown) => { const s = v instanceof Date ? v.toISOString() : String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
 type LedgerQueryRow = {

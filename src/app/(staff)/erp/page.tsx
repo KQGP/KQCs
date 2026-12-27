@@ -8,7 +8,7 @@ import { api, getCached, money, riyadhToday, useRefetchOnFocus } from '@/lib/cli
 
 type O = {
   passesIssued: number; issued: number; consumed: number; purchases: number; reversed: number; voided: number;
-  unspentCredit: number; pausedCredit: number; owedToRestaurants: number; paidOut: number;
+  unspentCredit: number; pausedCredit: number; owedToRestaurants: number; paidOut: number; unbilled: number;
   receivables: number; receivablesCount: number; invoiced: number; byMonth: boolean;
   points: { label: string; value: number; purchases: number }[];
   topRestaurants: { name: string; net: number; purchases: number }[];
@@ -105,6 +105,7 @@ export default function Overview() {
         <h2 className="text-xs font-bold uppercase tracking-wider text-ink/50">{t('Right now', 'الآن')}</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Stat label={t('Unspent guest credit', 'رصيد ضيوف غير مستخدم')} value={v(o?.unspentCredit)} unit="SAR" hint={unspentHint} />
+          <Stat label={t('Not yet invoiced', 'لم تُفوتر بعد')} value={v(o?.unbilled)} unit="SAR" />
           <Stat label={t('Owed to partners', 'مستحق للشركاء')} value={v(o?.owedToRestaurants)} unit="SAR" tone="warn" />
           <Stat label={t('Invoices to collect', 'فواتير للتحصيل')} value={v(o?.receivables)} unit="SAR" hint={o && `${o.receivablesCount} ${t('unpaid', 'غير مدفوعة')}`} tone="warn" />
           <Stat label={t('Invoiced in period', 'مفوتر في الفترة')} value={v(o?.invoiced)} unit="SAR" />

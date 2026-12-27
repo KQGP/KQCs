@@ -19,5 +19,5 @@ async function handle(req: Request, id: string, cancel: boolean) {
   return NextResponse.json({ status: r.status, amount: fmt(r.amount), txId: t?.id ?? '', guest: t?.wallet.guestName ?? '' });
 }
 
-export const GET = (req: Request, { params }: { params: { id: string } }) => handle(req, params.id, false);
-export const DELETE = (req: Request, { params }: { params: { id: string } }) => handle(req, params.id, true);
+export const GET = async (req: Request, props: { params: Promise<{ id: string }> }) => handle(req, (await props.params).id, false);
+export const DELETE = async (req: Request, props: { params: Promise<{ id: string }> }) => handle(req, (await props.params).id, true);

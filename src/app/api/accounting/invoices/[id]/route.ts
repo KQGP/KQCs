@@ -5,7 +5,8 @@ import { fmt } from '@/lib/money';
 import { orgIssuer } from '@/lib/brand';
 export const dynamic = 'force-dynamic';
 
-export async function GET(_: Request, { params }: { params: { id: string } }) {
+export async function GET(_: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const g = await guard(['ADMIN', 'ACCOUNTANT']); if (g.res) return g.res;
   try {
     const i = await prisma.invoice.findUnique({

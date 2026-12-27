@@ -10,12 +10,12 @@ import { fmt } from './money';
 
 const COOKIE = 'kqcs_dev';
 const hash = (k: string) => crypto.createHash('sha256').update(k).digest('hex');
-const readKey = () => { const k = cookies().get(COOKIE)?.value; return k && /^[A-Za-z0-9_-]{43}$/.test(k) ? k : null; };
+const readKey = async () => { const k = (await cookies()).get(COOKIE)?.value; return k && /^[A-Za-z0-9_-]{43}$/.test(k) ? k : null; };
 
 export type MyCard = { id: string; token: string; guest: string; room: string; company: string; balance: string; expiresAt: string; stopped: boolean; phones: number };
 
 export async function currentDevice(): Promise<{ id: string; key: string } | null> {
-  const key = readKey();
+  const key = await readKey();
   if (!key) return null;
   const d = await prisma.customerDevice.findUnique({ where: { keyHash: hash(key) }, select: { id: true } });
   return d ? { id: d.id, key } : null;

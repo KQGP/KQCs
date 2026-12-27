@@ -6,14 +6,14 @@ import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { DateRange } from '@/components/DateRange';
 import { Badge, BusyButton, Field, Modal, PageHeader, Stat, useUI } from '@/components/ui';
-import { api, getCached, money, noLeadingZero, payNo, riyadhToday, useRefetchOnFocus } from '@/lib/client';
+import { api, getCached, invalidateCache, money, noLeadingZero, payNo, riyadhToday, useRefetchOnFocus } from '@/lib/client';
 
 type R = { id: string; code: string | null; name: string; active: boolean; archived: boolean; payable: string; settlements: { id: string; number: number; at: string; amount: string; note: string | null }[] };
-type P = { id: string; number: number; at: string; restaurant: string; amount: string; note: string | null; by: string | null };
+type P = { id: string; number: number; at: string; restaurant: string; amount: string; note: string | null; by: string | null; voided: boolean };
 
 export default function Payouts() {
   const { t, lang } = useLang();
-  const { toast } = useUI();
+  const { toast, prompt } = useUI();
   const loc = lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB';
   const today = riyadhToday();
   const [rs, setRs] = useState<R[] | null>(() => getCached<R[]>('/api/accounting/restaurants'));
@@ -43,6 +43,14 @@ export default function Payouts() {
     toast(`${payNo(r.data.number)} ${t('recorded', 'تم تسجيلها')}`); setPay(null); loadBalances(); loadHist();
   }
 
+  async function voidPayout(p: P) {
+    const reason = await prompt({ title: `${t('Void payout', 'إلغاء الدفعة')} ${payNo(p.number)}`, label: t('Reason', 'السبب'), note: t('The amount becomes owed to the partner again.', 'يعود المبلغ مستحقاً للشريك.') });
+    if (!reason) return;
+    const r = await api(`/api/accounting/payouts/${p.id}`, { method: 'DELETE', body: { reason } });
+    if (!r.ok) return toast(r.data.error, 'bad');
+    invalidateCache('/api/accounting/'); toast(t('Payout voided', 'تم إلغاء الدفعة')); loadBalances(); loadHist();
+  }
+
   const balCols: Col<R>[] = [
     { header: t('Partner', 'الشريك'), primary: true, cell: (r) => <span><b>{r.name}</b> {!r.active && <Badge tone="bad">{t('Disabled', 'معطل')}</Badge>}</span> },
     { header: t('Amount owed', 'المبلغ المستحق'), cell: (r) => <b className="text-lg tabular-nums">{money(r.payable)} <span className="text-xs font-medium text-ink/50">SAR</span></b> },
@@ -55,8 +63,8 @@ export default function Payouts() {
     { header: t('Partner', 'الشريك'), cell: (p) => <b>{p.restaurant}</b> },
     { header: t('Note', 'ملاحظة'), hideOnMobile: true, cell: (p) => <span className="text-ink/60">{p.note ?? '—'}</span> },
     { header: t('By', 'بواسطة'), hideOnMobile: true, cell: (p) => <span className="text-ink/60">{p.by ?? '—'}</span> },
-    { header: t('Amount (SAR)', 'المبلغ (ريال)'), end: true, cell: (p) => <b className="tabular-nums">{money(p.amount)}</b> },
-    { header: '', actions: true, cell: (p) => <Link className="btn-ghost btn-sm" href={`/erp/payouts/${p.id}`}><FileText size={13} />{t('Voucher', 'السند')}</Link> }
+    { header: t('Amount (SAR)', 'المبلغ (ريال)'), end: true, cell: (p) => <><b className={`tabular-nums ${p.voided ? 'text-ink/40 line-through' : ''}`}>{money(p.amount)}</b>{p.voided && <Badge tone="muted">{t('Void', 'ملغاة')}</Badge>}</> },
+    { header: '', actions: true, cell: (p) => <><Link className="btn-ghost btn-sm" href={`/erp/payouts/${p.id}`}><FileText size={13} />{t('Voucher', 'السند')}</Link>{!p.voided && <button className="btn-danger btn-sm" onClick={() => voidPayout(p)}>{t('Void', 'إلغاء')}</button>}</> }
   ];
 
   return (

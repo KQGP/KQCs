@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { prisma } from '@/lib/db';
 import { D } from '@/lib/money';
 import { audit, guard } from '@/lib/auth';
-import { replaceQr } from '@/lib/ledger';
+import { assertCreditRoom, replaceQr } from '@/lib/ledger';
 import { syncWallets } from '@/lib/wallet-sync';
 import { appUrl } from '@/lib/brand';
 
@@ -24,6 +24,14 @@ export async function POST(req: Request) {
     // Do all database work inside the transaction with `tx` only, and write the audit entry AFTER it
     // (using the global client inside a transaction needs a second connection and times out on the pooler).
     const result = await prisma.$transaction(async (tx) => {
+      // Company first, then coupon: the same lock order as disabling a company, so they cannot deadlock.
+      if (action === 'TOPUP') {
+        const amt = D(amount);
+        if (!amt.gt(0) || amt.decimalPlaces() > 2) throw new Error('Enter a valid amount');
+        const owner = await tx.guestWallet.findUnique({ where: { id: String(id) }, select: { companyId: true } });
+        if (!owner) throw new Error('Coupon not found');
+        await assertCreditRoom(tx, owner.companyId, amt);
+      }
       const rows = await tx.$queryRaw<Row[]>`SELECT current_balance, status::text AS status, expires_at, stop_reason, guest_name, room_or_ref FROM guest_wallets WHERE id = ${String(id)}::uuid FOR UPDATE`;
       const w = rows[0];
       if (!w) throw new Error('Coupon not found');

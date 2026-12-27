@@ -5,7 +5,8 @@ export const dynamic = 'force-dynamic';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function POST(req: Request, { params }: { params: { code: string } }) {
+export async function POST(req: Request, props: { params: Promise<{ code: string }> }) {
+  const params = await props.params;
   const dev = await currentDevice();
   if (!dev) return NextResponse.json({ error: 'No card is saved on this phone' }, { status: 401 });
   const { walletId } = await req.json().catch(() => ({}));

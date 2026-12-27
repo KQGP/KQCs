@@ -37,6 +37,14 @@ export default function InvoiceDoc() {
     r.ok ? (toast(t('Invoice voided', 'تم إلغاء الفاتورة')), load()) : toast(r.data.error, 'bad');
   }
 
+  async function unpay() {
+    if (!inv) return;
+    const reason = await prompt({ title: t('Mark as unpaid', 'إعادتها غير مدفوعة'), label: t('Reason', 'السبب') });
+    if (!reason) return;
+    const r = await api('/api/accounting/invoices', { method: 'PATCH', body: { id: inv.id, action: 'UNPAY', reason } });
+    r.ok ? (toast(t('Marked as unpaid', 'أصبحت غير مدفوعة')), load()) : toast(r.data.error, 'bad');
+  }
+
   const cols: Col<L>[] = [
     { header: t('Date', 'التاريخ'), cell: (l) => <span className="whitespace-nowrap">{new Date(l.at).toLocaleDateString(loc)}</span> },
     { header: t('Guest', 'الضيف'), primary: true, cell: (l) => <span><b>{l.guest}</b> <span className="text-ink/50">· {l.room}</span></span> },
@@ -54,6 +62,7 @@ export default function InvoiceDoc() {
         <div className="flex flex-wrap gap-2">
           {inv.status === 'ISSUED' && <button className="btn" onClick={pay}><CheckCircle2 size={16} />{t('Mark paid', 'تسجيل الدفع')}</button>}
           {inv.status === 'ISSUED' && <button className="btn-danger" onClick={voidIt}><Ban size={16} />{t('Void', 'إلغاء')}</button>}
+          {inv.status === 'PAID' && <button className="btn-ghost" onClick={unpay}>{t('Mark unpaid', 'غير مدفوعة')}</button>}
           <button className="btn-ghost" onClick={() => window.print()}><Printer size={16} />{t('Print / PDF', 'طباعة / PDF')}</button>
         </div>
       </div>

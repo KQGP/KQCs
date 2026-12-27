@@ -7,7 +7,8 @@ import PayClient from './PayClient';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Pay · KQCs', robots: { index: false, follow: false } };
 
-export default async function PayPage({ params }: { params: { code: string } }) {
+export default async function PayPage(props: { params: Promise<{ code: string }> }) {
+  const params = await props.params;
   const r = await prisma.paymentRequest.findUnique({ where: { code: params.code }, include: { restaurant: { select: { name: true } } } });
   if (!r) notFound();
   const dev = await currentDevice();

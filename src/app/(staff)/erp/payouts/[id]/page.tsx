@@ -8,7 +8,7 @@ import { Letterhead, Meta, type Issuer } from '@/components/Doc';
 import { Skeleton } from '@/components/ui';
 import { api, money, payNo } from '@/lib/client';
 
-type V = { issuer: Issuer; number: number; at: string; amount: string; note: string | null; by: string | null; restaurant: { name: string; code: string | null } };
+type V = { issuer: Issuer; number: number; at: string; amount: string; note: string | null; by: string | null; voidedAt: string | null; voidReason: string | null; restaurant: { name: string; code: string | null } };
 
 export default function Voucher() {
   const { t, lang } = useLang();
@@ -26,7 +26,8 @@ export default function Voucher() {
         <button className="btn-ghost" onClick={() => window.print()}><Printer size={16} />{t('Print / PDF', 'طباعة / PDF')}</button>
       </div>
       <article className="doc card mx-auto w-full max-w-2xl space-y-6 !p-6 sm:!p-10">
-        <Letterhead issuer={v.issuer} title={t('Payment voucher', 'سند صرف')} number={payNo(v.number)} />
+        <Letterhead issuer={v.issuer} title={t('Payment voucher', 'سند صرف')} number={payNo(v.number)} stamp={v.voidedAt ? t('Void', 'ملغاة') : undefined} tone={v.voidedAt ? 'bad' : 'ok'} />
+        {v.voidedAt && <p className="text-sm text-bad">{t('Voided', 'أُلغيت')}: {v.voidReason}</p>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Meta label={t('Paid to', 'صُرف إلى')}>{v.restaurant.name}{v.restaurant.code && <span className="block text-xs font-normal text-ink/60">ID {v.restaurant.code}</span>}</Meta>
           <Meta label={t('Date', 'التاريخ')}>{new Date(v.at).toLocaleString(loc, { dateStyle: 'long', timeStyle: 'short' })}</Meta>

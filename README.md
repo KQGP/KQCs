@@ -29,6 +29,9 @@ Admin → **Partners** → **Users** adds any number of sign-ins to one partner.
 
 Upgrading an existing installation: run `prisma/migrations/0011_partner_users/migration.sql` **before** deploying this version.
 
+## Accounting
+Double-entry books, upgrade steps and limits: see [ACCOUNTING.md](ACCOUNTING.md).
+
 ## Coupons
 - Default: 75 SAR for 7 days, adjustable per coupon.
 - **Stop / Resume** keeps the balance. **Cancel** voids it permanently.

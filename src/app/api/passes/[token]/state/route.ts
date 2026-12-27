@@ -4,7 +4,8 @@ import { fmt } from '@/lib/money';
 export const dynamic = 'force-dynamic';
 
 // Public: the guest card page refreshes balance and recent purchases from here.
-export async function GET(_: Request, { params }: { params: { token: string } }) {
+export async function GET(_: Request, props: { params: Promise<{ token: string }> }) {
+  const params = await props.params;
   const w = await prisma.guestWallet.findUnique({
     where: { passToken: params.token },
     select: {

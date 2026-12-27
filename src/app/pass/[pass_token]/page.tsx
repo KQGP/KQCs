@@ -42,7 +42,8 @@ const loadPass = cache(async (token: string) =>
 );
 
 // The preview WhatsApp (and other apps) show under the link: title + the QR picture.
-export async function generateMetadata({ params }: { params: { pass_token: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ pass_token: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const hotel = orgName();
   const w = await loadPass(params.pass_token);
   if (!w) return { title: hotel, robots: { index: false, follow: false } };
@@ -57,7 +58,8 @@ export async function generateMetadata({ params }: { params: { pass_token: strin
   };
 }
 
-export default async function PassPage({ params }: { params: { pass_token: string } }) {
+export default async function PassPage(props: { params: Promise<{ pass_token: string }> }) {
+  const params = await props.params;
   const parsed = await verifyPassToken(params.pass_token);
   if (!parsed) notFound();
   const w = await loadPass(params.pass_token);

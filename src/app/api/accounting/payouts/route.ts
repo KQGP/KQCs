@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 type PayoutsRow = {
   total: number | string;
-  rows: { id: string; number: number; at: string; restaurant: string; amount: number | string; note: string | null; by: string | null }[];
+  rows: { id: string; number: number; at: string; restaurant: string; amount: number | string; note: string | null; by: string | null; voided: boolean }[];
 };
 
 export async function GET(req: Request) {
@@ -23,11 +23,11 @@ export async function GET(req: Request) {
 
   const [res] = await prisma.$queryRaw<PayoutsRow[]>(Prisma.sql`
     SELECT
-      (SELECT COALESCE(SUM(s.amount), 0) FROM settlements s WHERE ${whereSql}) AS total,
+      (SELECT COALESCE(SUM(s.amount), 0) FROM settlements s WHERE ${whereSql} AND s.voided_at IS NULL) AS total,
       (
         SELECT COALESCE(json_agg(x ORDER BY x.number DESC), '[]'::json)
         FROM (
-          SELECT s.id::text AS id, s.number, s.created_at AS at, r.name AS restaurant, s.amount, s.note, s.created_by AS "by"
+          SELECT s.id::text AS id, s.number, s.created_at AS at, r.name AS restaurant, s.amount, s.note, s.created_by AS "by", s.voided_at IS NOT NULL AS voided
           FROM settlements s
           JOIN restaurants r ON r.id = s.restaurant_id
           WHERE ${whereSql}

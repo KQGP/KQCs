@@ -1,6 +1,10 @@
 import { SignJWT, jwtVerify } from 'jose';
 
-const key = () => new TextEncoder().encode(process.env.JWT_SECRET!);
+const key = () => {
+  const s = process.env.JWT_SECRET;
+  if (!s || s.length < 12) throw new Error('JWT_SECRET is missing or too short (use: openssl rand -hex 32)');
+  return new TextEncoder().encode(s);
+};
 const sign = (payload: Record<string, unknown>, exp?: string) => {
   let j = new SignJWT(payload).setProtectedHeader({ alg: 'HS256' }).setIssuedAt();
   if (exp) j = j.setExpirationTime(exp);
@@ -22,10 +26,10 @@ export async function verifyPassToken(token: string) {
 /** `uid` / `uv` are set when a partner's extra user signed in, not the main sign-in. */
 export type PartnerUserRef = { id: string; sv: number };
 export type PartnerSession = { rid: string; sv: number; user?: PartnerUserRef };
-const userClaims = (u?: PartnerUserRef) => (u ? { uid: u.id, uv: u.sv } : {});
+const userClaims = (u?: PartnerUserRef) => (u ? { pu: u.id, pv: u.sv } : {});
 const readSession = (rid: string, p: Record<string, unknown>): PartnerSession => ({
   rid, sv: typeof p.sv === 'number' ? p.sv : 0,
-  user: typeof p.uid === 'string' ? { id: p.uid, sv: typeof p.uv === 'number' ? p.uv : 0 } : undefined
+  user: typeof p.pu === 'string' ? { id: p.pu, sv: typeof p.pv === 'number' ? p.pv : 0 } : undefined
 });
 
 export const signCashierSession = (rid: string, sv: number, remember = false, user?: PartnerUserRef) => sign({ rid, sv, ...userClaims(user) }, remember ? '30d' : '12h');

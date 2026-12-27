@@ -17,7 +17,7 @@ export async function GET(req: Request) {
     orderBy: { createdAt: 'asc' },
     select: {
       id: true, code: true, name: true, kind: true, archivedAt: true, active: true, payableBalance: true,
-      settlements: { orderBy: { createdAt: 'desc' }, take: 3, select: { id: true, number: true, createdAt: true, amount: true, note: true } }
+      settlements: { where: { voidedAt: null }, orderBy: { createdAt: 'desc' }, take: 3, select: { id: true, number: true, createdAt: true, amount: true, note: true } }
     }
   });
   return NextResponse.json(rs.map((r) => ({

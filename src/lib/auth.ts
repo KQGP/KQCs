@@ -56,7 +56,7 @@ function setCached<T>(map: Map<string, CacheEntry<T>>, key: string, value: T | n
 
 /** Current staff member. Cached briefly in memory to cut one DB round-trip from every API request. */
 export async function getSession(): Promise<Session | null> {
-  const s = await verifyStaffSession(cookies().get('staff')?.value);
+  const s = await verifyStaffSession((await cookies()).get('staff')?.value);
   if (!s) return null;
   if (s.uid === 'owner') return { uid: 'owner', name: 'Owner', role: 'ADMIN' };
   const c = getCached<Session>(staffCache, s.uid);
@@ -111,7 +111,7 @@ async function merchantGuard(c: PartnerSession | null): Promise<MerchantGuard> {
 }
 
 export async function cashierGuard(): Promise<MerchantGuard> {
-  return merchantGuard(await verifyCashierSession(cookies().get('cashier')?.value));
+  return merchantGuard(await verifyCashierSession((await cookies()).get('cashier')?.value));
 }
 
 export async function terminalGuard(req: Request): Promise<MerchantGuard> {

@@ -1,3 +1,4 @@
+import { csvCell } from '@/lib/csv';
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
@@ -7,7 +8,6 @@ import { D, fmt } from '@/lib/money';
 import { statementLines, sumLines } from '@/lib/statements';
 import { orgIssuer } from '@/lib/brand';
 export const dynamic = 'force-dynamic';
-const csvCell = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 type CompanySummary = {
   name: string;
@@ -70,18 +70,18 @@ export async function GET(req: Request) {
             (SELECT COALESCE(SUM(CASE WHEN type = 'REVERSAL' THEN -amount ELSE amount END), 0)
              FROM transactions WHERE restaurant_id = r.id AND status = 'APPROVED' AND type IN ('REDEMPTION', 'REVERSAL') AND created_at <= ${before})
             -
-            (SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE restaurant_id = r.id AND created_at <= ${before})
+            (SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE restaurant_id = r.id AND voided_at IS NULL AND created_at <= ${before})
           ) AS opening,
           (
             (SELECT COALESCE(SUM(CASE WHEN type = 'REVERSAL' THEN -amount ELSE amount END), 0)
              FROM transactions WHERE restaurant_id = r.id AND status = 'APPROVED' AND type IN ('REDEMPTION', 'REVERSAL') AND created_at <= ${end})
             -
-            (SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE restaurant_id = r.id AND created_at <= ${end})
+            (SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE restaurant_id = r.id AND voided_at IS NULL AND created_at <= ${end})
           ) AS closing,
           (
             SELECT COALESCE(json_agg(json_build_object('id', s.id::text, 'number', s.number, 'at', s.created_at, 'amount', s.amount, 'note', s.note) ORDER BY s.created_at ASC), '[]'::json)
             FROM settlements s
-            WHERE s.restaurant_id = r.id AND s.created_at >= ${start} AND s.created_at <= ${end}
+            WHERE s.restaurant_id = r.id AND s.voided_at IS NULL AND s.created_at >= ${start} AND s.created_at <= ${end}
           ) AS payouts
         FROM restaurants r
         WHERE r.id = ${id}::uuid

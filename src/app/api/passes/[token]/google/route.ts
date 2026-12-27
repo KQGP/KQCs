@@ -5,7 +5,8 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 // The "Add to Google Wallet" button points here; we redirect to the signed Google link.
-export async function GET(_: Request, { params }: { params: { token: string } }) {
+export async function GET(_: Request, props: { params: Promise<{ token: string }> }) {
+  const params = await props.params;
   if (!googleConfigured()) return NextResponse.json({ error: 'Google Wallet is not set up yet.' }, { status: 503 });
   const w = await prisma.guestWallet.findUnique({ where: { passToken: params.token }, include: { company: true } });
   if (!w) return NextResponse.json({ error: 'This card was not found. Ask reception for a new link.' }, { status: 404 });
