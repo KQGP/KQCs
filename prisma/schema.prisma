@@ -266,4 +266,4 @@ model BilledTransaction {
   @@map("billed_transactions")
 }
 // The journal tables (accounts, journal_entries, journal_lines, books_state) are written by database
-// triggers and read with SQL: see prisma/migrations/0012_accounting.
+// triggers and read with SQL: see database.sql.

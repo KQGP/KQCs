@@ -1,11 +1,7 @@
 # Accounting in KQCs
 
-## Upgrading
-1. Back up the database.
-2. In the Supabase SQL Editor run, in order: `prisma/migrations/0011_partner_users/migration.sql` (if not done yet), then `0012_accounting/migration.sql`, then `0013_remove_tax/migration.sql`.
-3. Deploy this version straight away (the old version cannot void payouts or track billed purchases).
-4. Open **Books → Checks**. Every line should say OK.
-5. Post an opening entry for your bank balance (Books → Manual entry: debit 1000 Bank, credit 3000 Owner capital).
+## New installation
+Run `database.sql` once on an empty database. Then post an opening entry for your bank balance (Books → Manual entry: debit 1000 Bank, credit 3000 Owner capital) and open **Books → Checks**.
 
 ## When entries are posted
 | Event | Debit | Credit |

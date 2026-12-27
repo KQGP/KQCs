@@ -6,7 +6,7 @@ Prepaid credit (SAR) for an organisation's guests, employees or anyone else. The
 
 ## Quick start
 1. Create a Supabase project and copy the pooled (6543) and session (5432) connection strings.
-2. Run the SQL files in `prisma/migrations`, in order, in the Supabase SQL Editor.
+2. Paste `database.sql` into the Supabase SQL Editor and run it once (new, empty database only).
 3. Import the repo in Vercel and add the variables from `.env.example`.
 4. Sign in at `/login` as `owner` (password: `OWNER_PASSWORD`), then add companies, partners and staff.
 
@@ -26,8 +26,6 @@ Every change is written to the audit log with the person's name.
 
 ## Partner users
 Admin → **Partners** → **Users** adds any number of sign-ins to one partner. Each person signs in at `/cashier` with the partner ID, their username and their own password, and their name is recorded on each charge and undo. Leaving the username empty uses the partner's main password, as before. All users of a partner can do the same things.
-
-Upgrading an existing installation: run `prisma/migrations/0011_partner_users/migration.sql` **before** deploying this version.
 
 ## Accounting
 Double-entry books, upgrade steps and limits: see [ACCOUNTING.md](ACCOUNTING.md).
