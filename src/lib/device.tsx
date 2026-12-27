@@ -23,10 +23,11 @@ type Ctx = {
   canUsb: boolean; canBle: boolean; connectBle: () => Promise<void>;
   connect: (all?: boolean) => Promise<void>; disconnect: () => Promise<void>;
   show: (card: FrameData, opts?: { writeNfc?: boolean }) => Promise<Reply>; clear: () => Promise<void>;
+  showPay: (p: { url: string; amount: string }, fallback: FrameData) => Promise<Reply>;
   test: () => Promise<void>; getConfig: () => Promise<DisplayConfig>; configure: (c: DisplayConfig) => Promise<void>;
 };
 const none = async () => { throw new Error('Display is not connected'); };
-const DeviceCtx = createContext<Ctx>({ status: 'unsupported', info: null, error: null, canUsb: false, canBle: false, connectBle: async () => {}, autoShow: false, setAutoShow: () => {}, connect: async () => {}, disconnect: async () => {}, show: none as never, clear: async () => {}, test: none, getConfig: none as never, configure: none });
+const DeviceCtx = createContext<Ctx>({ status: 'unsupported', info: null, error: null, canUsb: false, canBle: false, connectBle: async () => {}, autoShow: false, setAutoShow: () => {}, connect: async () => {}, disconnect: async () => {}, show: none as never, showPay: none as never, clear: async () => {}, test: none, getConfig: none as never, configure: none });
 export const useDevice = () => useContext(DeviceCtx);
 
 export function DeviceProvider({ children }: { children: ReactNode }) {
@@ -174,7 +175,7 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
       const link: Link = {
         kind: 'ble',
         write: (d) => {
-          const next = chain.then(async () => { for (let i = 0; i < d.length; i += 180) await rx.writeValueWithResponse(d.slice(i, i + 180)); });
+          const next = chain.then(async () => { for (let i = 0; i < d.length; i += 240) await rx.writeValueWithResponse(d.slice(i, i + 240)); });
           chain = next.catch(() => {});
           return next;
         },
@@ -280,6 +281,22 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
     });
   }, [send, enqueue, armIdleClear]);
 
+  /** Payment QR: the board draws it from the link. Boards with older firmware get the picture instead. */
+  const showPay = useCallback(async (p: { url: string; amount: string }, fallback: FrameData) => {
+    const myGen = ++displayGen.current;
+    try {
+      return await enqueue(async () => {
+        if (myGen !== displayGen.current) return { ok: true, skipped: true } as Reply;
+        const r = await send({ cmd: 'pay', url: p.url, amount: p.amount }, 8000);
+        if (myGen === displayGen.current) { showingRef.current = true; armIdleClear(); }
+        return r;
+      });
+    } catch (e) {
+      if (e instanceof Error && e.message === 'unknown command') return show(fallback);
+      throw e;
+    }
+  }, [send, enqueue, armIdleClear, show]);
+
   const test = useCallback(async () => {
     displayGen.current++;
     if (idleTimer.current) clearTimeout(idleTimer.current);
@@ -302,5 +319,5 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
     if (!(await handshake(12))) { await closePort(false); throw new Error('The display did not come back. Unplug it and plug it in again.'); }
   }, [send, handshake, closePort]);
 
-  return <DeviceCtx.Provider value={{ status, info, error, autoShow, setAutoShow, canUsb, canBle, connectBle: () => connectBle(), connect, disconnect, show, clear, test, getConfig, configure }}>{children}</DeviceCtx.Provider>;
+  return <DeviceCtx.Provider value={{ status, info, error, autoShow, setAutoShow, canUsb, canBle, connectBle: () => connectBle(), connect, disconnect, show, showPay, clear, test, getConfig, configure }}>{children}</DeviceCtx.Provider>;
 }

@@ -16,6 +16,7 @@
 #include <Preferences.h>
 #include <Wire.h>
 #include <esp_mac.h>
+#include <esp_system.h>
 #include <NimBLEDevice.h>
 #include <freertos/stream_buffer.h>
 #define LGFX_USE_V1
@@ -23,7 +24,7 @@
 #include "protocol.h"
 #include "nfc_st25dv.h"
 
-#define FW_VERSION "1.2.0"
+#define FW_VERSION "1.3.0"
 #define DEVICE_ID  "KQCS-DISPLAY"
 
 // ============================ YOUR BOARD'S PINS ============================
@@ -114,6 +115,7 @@ static volatile uint32_t passkey = 0;                  // shown while a phone or
 static volatile bool passkeyChanged = false, bleDropped = false, bleUsed = false;
 
 class BleServerEvents : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer* s, NimBLEConnInfo& i) override { s->updateConnParams(i.getConnHandle(), 6, 12, 0, 400); }   // faster transfers
   uint32_t onPassKeyDisplay() override { passkey = esp_random() % 900000 + 100000; passkeyChanged = true; return passkey; }
   void onAuthenticationComplete(NimBLEConnInfo&) override { if (passkey) { passkey = 0; passkeyChanged = true; } }
   void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int) override { passkey = 0; if (bleUsed) bleDropped = true; else passkeyChanged = true; bleUsed = false; }
@@ -132,6 +134,7 @@ static void startBle() {
   char name[24];
   snprintf(name, sizeof(name), "KQCs-Display-%02X%02X", mac[4], mac[5]);
   NimBLEDevice::init(name);
+  NimBLEDevice::setMTU(517);
   NimBLEDevice::setSecurityAuth(true, true, true);     // bonding, passkey required, secure connections
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
   NimBLEServer* server = NimBLEDevice::createServer();
@@ -164,6 +167,30 @@ static void drawIdle() {
   centered("Ready for the next card", H() / 2 + 10, 1);
   tft->setTextColor(nfc.isPresent() ? TFT_GREEN : TFT_DARKGREY, TFT_BLACK);
   centered(nfc.isPresent() ? "NFC tag ready" : "No NFC tag found", H() / 2 + 40, 1);
+  const esp_reset_reason_t why = esp_reset_reason();   // shows why the board restarted by itself, if it did
+  const char* bad = why == ESP_RST_BROWNOUT ? "Restarted: LOW POWER"
+                  : why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT ? "Restarted: CRASH" : nullptr;
+  if (bad) { tft->setTextColor(TFT_ORANGE, TFT_BLACK); centered(bad, H() / 2 + 64, 1); }
+}
+
+// Payment screen drawn on the board itself: only a short link travels, so it appears at once, even over Bluetooth.
+static void drawPay(const std::string& url, const std::string& amount) {
+  const int w = W(), h = H();
+  const bool tall = h >= w;
+  const int side = tall ? (w < h - 64 ? w : h - 64) - 8 : (h < w - 120 ? h : w - 120) - 8;
+  const int tx = tall ? w / 2 : side + 8 + (w - side - 8) / 2;
+  const std::string money = amount + " SAR";
+  tft->startWrite();
+  tft->fillScreen(TFT_WHITE);
+  tft->setTextColor(TFT_BLACK, TFT_WHITE);
+  tft->setTextDatum(middle_center);
+  tft->setTextSize(tall ? 3 : 2);
+  tft->drawString(money.c_str(), tx, tall ? 18 : h / 2 - 16);
+  tft->setTextSize(tall ? 2 : 1);
+  tft->drawString("Tap or scan", tx, tall ? 46 : h / 2 + 16);
+  tft->setTextDatum(top_left);
+  tft->qrcode(url.c_str(), tall ? (w - side) / 2 : 4, tall ? h - side - 4 : (h - side) / 2, side, 4, true);
+  tft->endWrite();
 }
 
 // Shows what a correct screen looks like: the big F must read normally, the colours must match their names.
@@ -263,6 +290,18 @@ static void handleLine(const std::string& text) {
     return;
   }
 
+  if (cmd == "pay") {
+    std::string url, amount;
+    if (!kqcs::jsonGetString(text, "url", url) || url.empty() || !kqcs::jsonGetString(text, "amount", amount)) { reply("pay", seq, false, "\"error\":\"no url\""); return; }
+    drawPay(url, amount);
+    const St25dv::Result nr = nfc.writeUrl(url);
+    if (nr == St25dv::TOO_LONG || nr == St25dv::ERROR) nfc.clear();
+    char extra[48];
+    snprintf(extra, sizeof(extra), "\"nfc\":\"%s\"", nfcText(nr));
+    reply("pay", seq, true, extra);
+    return;
+  }
+
   if (cmd == "nfc") {                                  // only update the tag
     std::string url;
     if (!kqcs::jsonGetString(text, "url", url) || url.empty()) { reply("nfc", seq, false, "\"error\":\"no url\""); return; }
@@ -331,14 +370,21 @@ static void feed(char c, std::string& buf, bool& over, bool ble) {
 }
 
 void loop() {
+  static uint32_t droppedAt = 0;
   while (Serial.available()) feed((char)Serial.read(), line, overflow, false);
   char chunk[256];
   size_t n;
-  while ((n = xStreamBufferReceive(bleIn, chunk, sizeof(chunk), 0)) > 0)
+  while ((n = xStreamBufferReceive(bleIn, chunk, sizeof(chunk), 0)) > 0) {
+    droppedAt = 0;                                     // the phone or PC is back
     for (size_t i = 0; i < n; ++i) feed(chunk[i], bleLine, bleOverflow, true);
+  }
   if (bleDropped) {                                    // phone left: don't keep a guest's card on screen
     bleDropped = false; passkeyChanged = false;
     bleLine.clear(); bleOverflow = false;
+    droppedAt = millis() | 1;                          // a short drop must not wipe the QR; the page reconnects
+  }
+  if (droppedAt && millis() - droppedAt > 20000) {
+    droppedAt = 0;
     drawIdle();
     nfc.clear();
   }

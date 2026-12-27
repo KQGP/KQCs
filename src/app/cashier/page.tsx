@@ -270,7 +270,7 @@ function Cashier() {
         if (!r.ok) throw new Error();
         if (!current()) return;
         setChargeId(r.data.id);
-        await dev.show({ url: r.data.url, org: 'PAY', guest: shop ?? '', balance: amount, expiresAt: 'Tap or scan', plainDate: true });
+        await dev.showPay({ url: r.data.url, amount }, { url: r.data.url, org: 'PAY', guest: shop ?? '', balance: amount, expiresAt: 'Tap or scan', plainDate: true });
         // Finished too late (already scanned or cancelled): take the link off the display again.
         if (current()) setTap('ready'); else if (!session.current || session.current === ses) void dev.clear();
       } catch {
