@@ -165,6 +165,8 @@ function Cashier() {
       const cfg = { fps: 12 };
       const onSuccess = async (text: string) => {
         if (stopped) return;
+        // The camera can see our own payment QR (display or customer's phone). It is not a card: keep scanning.
+        if (/\/p\/[A-Za-z0-9_-]{10,}\/?$/.test(text.trim())) return;
         stopped = true;
         scannerRef.current = null;
         const p = stopAndClear(scanner);
