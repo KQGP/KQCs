@@ -438,7 +438,13 @@ function Cashier() {
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map((k) => <button key={k} onClick={() => key(k)} aria-label={k === 'del' ? 'Delete' : k} className="rounded-2xl bg-white py-5 text-3xl font-bold shadow-card transition active:scale-95 active:bg-ink/10">{k === 'del' ? <Delete className="mx-auto" /> : k}</button>)}
         </div>
         <button className="btn btn-lg mt-1 w-full" disabled={!(Number(amount) > 0)} onClick={startPay}><ScanLine />{t('Pay', 'دفع')}</button>
-        {dev.status === 'disconnected' && <button className="btn-ghost w-full" onClick={() => dev.connect()}>{t('Connect display', 'توصيل الشاشة')}</button>}
+        {dev.status === 'disconnected' && (
+          <div className="flex gap-2">
+            {dev.canBle && <button className="btn-ghost flex-1" onClick={() => dev.connectBle()}>{t('Display: Bluetooth', 'الشاشة: بلوتوث')}</button>}
+            {dev.canUsb && <button className="btn-ghost flex-1" onClick={() => dev.connect()}>{t('Display: USB', 'الشاشة: USB')}</button>}
+          </div>
+        )}
+        {dev.status === 'connecting' && <p className="text-center text-sm text-ink/60">{t('Connecting to the display…', 'جارٍ الاتصال بالشاشة…')}</p>}
         {dev.error && <p className="text-center text-xs text-bad">{dev.error}</p>}
       </>)}
 

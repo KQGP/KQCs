@@ -6,7 +6,9 @@ and (optionally) writes the card link to an **ST25DV16K** NFC tag so a phone can
 **Status:** the protocol and NFC encoding are tested on a PC (`firmware/tests`). The screen and I2C parts have **not** been run on real
 hardware by me, so expect to adjust a pin or two on first start.
 
-**The same sketch and wiring are used at the cashier desk:** plug the board into the cashier PC, open `/cashier`, press *Connect display*, type the amount and press *Tap to pay*.
+**The same sketch and wiring are used at the cashier desk:** open `/cashier`, connect the display, type the amount and press *Pay*.
+
+**Connect by USB or Bluetooth.** Bluetooth needs the **NimBLE-Arduino** 2.x library (tested: 2.3.6) as well as LovyanGFX. Press *Bluetooth*, choose `KQCs-Display-XXXX`, and type the 6-digit code shown on the display (first time only). It works in Chrome or Edge on Android, Windows, Mac and ChromeOS. **iPhone and iPad browsers do not support Web Bluetooth.** The board still needs USB power.
 
 If a new board shows a mirrored or scrambled picture, open the Arduino Serial Monitor at 921600 baud and send `{"cmd":"config","panel":"ili9341"}` (or add `"mirror":1`). Close the monitor afterwards.
 
@@ -27,7 +29,7 @@ Works in Chrome or Edge on a PC (Web Serial is not available in Safari/Firefox o
 
 ## Flash it (Arduino IDE)
 1. Install the ESP32 board package (Espressif, via Boards Manager). Select board **ESP32 Dev Module**.
-2. Library Manager -> install **LovyanGFX** (by lovyan03).
+2. Library Manager -> install **LovyanGFX** (by lovyan03) and **NimBLE-Arduino** 2.x (by h2zero).
 3. Open `firmware/kqcs-display/kqcs-display.ino` (keep the `.h` files next to it) -> Upload.
 4. The screen shows **KQCs / Ready for the next card**.
 

@@ -33,7 +33,7 @@ Every change is written to the audit log with the person's name.
 
 ## Pay by tap (no barcode scanning)
 1. Opening a card link saves that card on the phone's browser (a random cookie; the database stores which cards it holds).
-2. The cashier types the amount on `/cashier` with the [USB display](firmware/README.md) connected, and presses Tap to pay.
+2. The cashier types the amount on `/cashier` with the [display](firmware/README.md) (USB or Bluetooth) connected, and presses Tap to pay.
 3. The customer taps or scans, picks a card if they have several, and confirms. The cashier page shows APPROVED.
 
 - Cancelled and expired cards are not listed. Stopped cards are listed but cannot pay.

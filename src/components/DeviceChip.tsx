@@ -13,7 +13,8 @@ export default function DeviceChip() {
       <div className="flex items-center gap-2 font-semibold"><Cpu size={14} className={d.status === 'ready' ? 'text-emerald-300' : 'text-white/40'} />
         {d.status === 'ready' ? t('Card display connected', 'شاشة البطاقة متصلة') : d.status === 'connecting' ? t('Connecting…', 'جارٍ الاتصال…') : t('Card display', 'شاشة البطاقة')}</div>
       {d.status === 'ready' && <button className="mt-2 inline-flex items-center gap-1 text-white/60 hover:text-white" onClick={() => d.disconnect()}><Unplug size={12} />{t('Disconnect', 'قطع الاتصال')}</button>}
-      {d.status === 'disconnected' && <button className="btn btn-sm mt-2 w-full" onClick={() => d.connect()}>{t('Connect display', 'توصيل الشاشة')}</button>}
+      {d.status === 'disconnected' && d.canBle && <button className="btn btn-sm mt-2 w-full" onClick={() => d.connectBle()}>{t('Connect by Bluetooth', 'توصيل بالبلوتوث')}</button>}
+      {d.status === 'disconnected' && d.canUsb && <button className="btn btn-sm mt-2 w-full" onClick={() => d.connect()}>{t('Connect by USB', 'توصيل بكابل USB')}</button>}
       {d.error && <p className="mt-2 text-[11px] text-amber-300">{d.error}</p>}
     </div>
   );
