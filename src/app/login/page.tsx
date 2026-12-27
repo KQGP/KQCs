@@ -35,7 +35,6 @@ export default function Login() {
           <form onSubmit={submit} className="space-y-4">
             <Field label={t('Username', 'اسم المستخدم')}><input className="input" required autoFocus autoComplete="username" autoCapitalize="off" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} /></Field>
             <Field label={t('Password', 'كلمة المرور')}><input className="input" type="password" required autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-brand" checked={f.remember} onChange={(e) => setF({ ...f, remember: e.target.checked })} />{t('Keep me signed in for 30 days', 'ابقني مسجلاً لمدة 30 يوماً')}</label>
             {err && <p role="alert" className="rounded-lg bg-bad/10 px-3 py-2 text-sm font-medium text-bad">{err}</p>}
             <button className="btn w-full !py-3" disabled={busy}>{busy ? '…' : t('Sign in', 'دخول')}</button>
           </form>

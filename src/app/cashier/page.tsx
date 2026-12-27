@@ -30,7 +30,7 @@ function Cashier() {
   const loc = lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB';
   const [shop, setShop] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
-  const [login, setLogin] = useState({ id: '', pin: '', remember: false });
+  const [login, setLogin] = useState({ id: '', pin: '', remember: true });
   const [loginBusy, setLoginBusy] = useState(false);
   const [err, setErr] = useState('');
   const [tab, setTab] = useState<'pay' | 'history' | 'payments'>('pay');
@@ -386,7 +386,6 @@ function Cashier() {
         <form onSubmit={doLogin} className="space-y-3">
           <Field label={t('Merchant ID', 'رقم التاجر')}><input className="input !py-3 text-lg" required autoCapitalize="off" autoComplete="username" value={login.id} onChange={(e) => setLogin({ ...login, id: e.target.value })} /></Field>
           <Field label={t('Password', 'كلمة المرور')}><input className="input !py-3 text-lg" type="password" required minLength={4} maxLength={20} autoComplete="current-password" value={login.pin} onChange={(e) => setLogin({ ...login, pin: e.target.value })} /></Field>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-brand" checked={login.remember} onChange={(e) => setLogin({ ...login, remember: e.target.checked })} />{t('Keep me signed in on this device (30 days)', 'ابقني مسجلاً على هذا الجهاز (30 يوماً)')}</label>
           {err && <p role="alert" className="rounded-lg bg-bad/10 px-3 py-2 text-sm font-medium text-bad">{err}</p>}
           <BusyButton busy={loginBusy} className="btn btn-lg w-full">{t('Sign in', 'دخول')}</BusyButton>
         </form>
