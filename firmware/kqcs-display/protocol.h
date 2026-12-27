@@ -126,4 +126,19 @@ inline bool buildNdefUriTlv(const std::string& url, std::vector<uint8_t>& out) {
   return true;
 }
 
+// Undo the page's picture packing: run-length coding of each row XORed with the row above.
+inline bool unpackRows(const std::vector<uint8_t>& in, size_t rowBytes, size_t need, std::vector<uint8_t>& out) {
+  out.clear();
+  out.reserve(need);
+  for (size_t i = 0; i < in.size();) {
+    const uint8_t n = in[i++];
+    const size_t count = n < 128 ? (size_t)n + 1 : (size_t)257 - n;
+    if (n == 128 || out.size() + count > need || i + (n < 128 ? count : 1) > in.size()) return false;
+    if (n < 128) { out.insert(out.end(), in.begin() + i, in.begin() + i + count); i += count; }
+    else out.insert(out.end(), count, in[i++]);
+  }
+  for (size_t i = rowBytes; i < out.size(); ++i) out[i] ^= out[i - rowBytes];
+  return out.size() == need;
+}
+
 }  // namespace kqcs

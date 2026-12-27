@@ -166,3 +166,19 @@ export function buildFrame(d: FrameData, w = DEFAULT_W, h = DEFAULT_H): { bmp: U
   renderCardFrame(ctx, d, w, h);
   return { bmp: packMono(ctx.getImageData(0, 0, w, h).data, w, h), preview: canvas.toDataURL('image/png') };
 }
+
+/** Shrinks a 1-bit picture for Bluetooth: XOR each row with the one above, then run-length code (PackBits). */
+export function packRows(bmp: Uint8Array, rowBytes: number): Uint8Array {
+  const d = bmp.map((v, i) => (i < rowBytes ? v : v ^ bmp[i - rowBytes]));
+  const out: number[] = [];
+  const runAt = (i: number) => { let n = 1; while (n < 128 && i + n < d.length && d[i + n] === d[i]) n++; return n; };
+  for (let i = 0; i < d.length;) {
+    const run = runAt(i);
+    if (run >= 3) { out.push(257 - run, d[i]); i += run; continue; }
+    const start = i;
+    while (i < d.length && i - start < 128 && runAt(i) < 3) i++;
+    out.push(i - start - 1);
+    for (let j = start; j < i; j++) out.push(d[j]);
+  }
+  return Uint8Array.from(out);
+}

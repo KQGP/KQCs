@@ -24,7 +24,7 @@
 #include "protocol.h"
 #include "nfc_st25dv.h"
 
-#define FW_VERSION "1.3.0"
+#define FW_VERSION "1.4.0"
 #define DEVICE_ID  "KQCS-DISPLAY"
 
 // ============================ YOUR BOARD'S PINS ============================
@@ -269,7 +269,11 @@ static void handleLine(const std::string& text) {
     std::vector<uint8_t> bmp;
     const int w = W(), h = H();
     const size_t need = (size_t)(w / 8) * h;           // one bit per pixel
-    if (!kqcs::jsonGetString(text, "bmp", b64) || !kqcs::base64Decode(b64, bmp) || bmp.size() != need) {
+    long packed = 0;
+    kqcs::jsonGetLong(text, "z", packed);
+    bool good = kqcs::jsonGetString(text, "bmp", b64) && kqcs::base64Decode(b64, bmp);
+    if (good && packed == 1) { std::vector<uint8_t> raw; good = kqcs::unpackRows(bmp, w / 8, need, raw); bmp.swap(raw); }
+    if (!good || bmp.size() != need) {
       reply("show", seq, false, "\"error\":\"bad picture\"");
       return;
     }

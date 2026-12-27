@@ -1,6 +1,6 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { buildFrame, toBase64, DEFAULT_H, DEFAULT_W, type FrameData } from './cardframe';
+import { buildFrame, toBase64, DEFAULT_H, DEFAULT_W, type FrameData, packRows } from './cardframe';
 
 /** USB-serial chips found on ESP32 boards: Silicon Labs CP210x, WCH CH340/CH9102, FTDI, Espressif native USB. */
 const FILTERS = [{ usbVendorId: 0x10c4 }, { usbVendorId: 0x1a86 }, { usbVendorId: 0x0403 }, { usbVendorId: 0x303a }];
@@ -267,8 +267,10 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
   const show = useCallback(async (card: FrameData, opts?: { writeNfc?: boolean }) => {
     const myGen = ++displayGen.current;
     const writeNfc = opts?.writeNfc !== false;
-    const { bmp } = buildFrame(card, infoRef.current?.w ?? DEFAULT_W, infoRef.current?.h ?? DEFAULT_H); // the picture matches the screen the board reports
-    const payload = { cmd: 'show', bmp: toBase64(bmp), url: writeNfc ? card.url : '' };
+    const width = infoRef.current?.w ?? DEFAULT_W;
+    const { bmp } = buildFrame(card, width, infoRef.current?.h ?? DEFAULT_H); // the picture matches the screen the board reports
+    const packs = String(infoRef.current?.fw ?? '').localeCompare('1.4.0', undefined, { numeric: true }) >= 0;
+    const payload = { cmd: 'show', z: packs ? 1 : 0, bmp: toBase64(packs ? packRows(bmp, width / 8) : bmp), url: writeNfc ? card.url : '' };
     return enqueue(async () => {
       // If a newer show or clear arrived while waiting in the queue, skip this obsolete frame.
       if (myGen !== displayGen.current) return { ok: true, skipped: true };
