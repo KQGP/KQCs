@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { Smartphone } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useLang, LangToggle } from '@/components/Lang';
 import type { MyCard } from '@/lib/customer-device';
@@ -21,7 +22,7 @@ export default function CardList({ cards }: { cards: MyCard[] }) {
           <section key={c.id} className="rounded-2xl bg-white p-4">
             <Link href={`/pass/${c.token}`} className="block">
               <div className="truncate text-xs text-ink/50">{c.company} · {c.room}</div>
-              <div className="truncate font-bold">{c.guest}</div>
+              <div className="flex items-center gap-2"><span className="truncate font-bold">{c.guest}</span><span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-ink/5 px-2 py-0.5 text-xs text-ink/60" title={t('Devices that have this card saved', 'الأجهزة التي حفظت هذه البطاقة')}><Smartphone size={11} />{c.phones}</span></div>
               <div className="text-3xl font-bold tabular-nums" dir="ltr">{c.balance} <span className="text-base text-ink/50">SAR</span></div>
               <div className="text-xs text-ink/60">{c.stopped ? t('Stopped for now', 'موقوفة حالياً') : `${t('Valid until', 'صالحة حتى')} ${new Date(c.expiresAt).toLocaleDateString(lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeZone: 'Asia/Riyadh' })}`}</div>
             </Link>

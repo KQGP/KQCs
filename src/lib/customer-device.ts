@@ -12,7 +12,7 @@ const COOKIE = 'kqcs_dev';
 const hash = (k: string) => crypto.createHash('sha256').update(k).digest('hex');
 const readKey = () => { const k = cookies().get(COOKIE)?.value; return k && /^[A-Za-z0-9_-]{43}$/.test(k) ? k : null; };
 
-export type MyCard = { id: string; token: string; guest: string; room: string; company: string; balance: string; expiresAt: string; stopped: boolean };
+export type MyCard = { id: string; token: string; guest: string; room: string; company: string; balance: string; expiresAt: string; stopped: boolean; phones: number };
 
 export async function currentDevice(): Promise<{ id: string; key: string } | null> {
   const key = readKey();
@@ -48,9 +48,9 @@ export async function deviceCards(deviceId: string): Promise<MyCard[]> {
   const rows = await prisma.deviceCard.findMany({
     where: { deviceId, wallet: { expiresAt: { gt: new Date() }, status: { not: 'EXPIRED' } } },
     orderBy: { addedAt: 'desc' },
-    include: { wallet: { include: { company: { select: { name: true } } } } }
+    include: { wallet: { include: { company: { select: { name: true } }, devices: { select: { qrVersion: true } } } } }
   });
   return rows
     .filter(({ qrVersion, wallet: w }) => qrVersion === w.qrVersion && w.stopReason !== 'CANCELLED')
-    .map(({ wallet: w }) => ({ id: w.id, token: w.passToken, guest: w.guestName, room: w.roomOrRef, company: w.company.name, balance: fmt(w.currentBalance), expiresAt: w.expiresAt.toISOString(), stopped: w.status === 'SUSPENDED' }));
+    .map(({ wallet: w }) => ({ id: w.id, token: w.passToken, guest: w.guestName, room: w.roomOrRef, company: w.company.name, balance: fmt(w.currentBalance), expiresAt: w.expiresAt.toISOString(), stopped: w.status === 'SUSPENDED', phones: w.devices.filter((d) => d.qrVersion === w.qrVersion).length }));
 }

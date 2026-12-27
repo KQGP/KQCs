@@ -20,6 +20,7 @@ type ListRow = {
     phone: string | null;
     email: string | null;
     expiresAt: string;
+    phones: number;
   }[];
   totals: { company: string; passes: number; balance: number | string }[];
 };
@@ -68,6 +69,7 @@ export async function GET(req: Request) {
             w.phone,
             w.email,
             w.expires_at AS "expiresAt",
+            (SELECT COUNT(*)::int FROM device_cards d WHERE d.wallet_id = w.id AND d.qr_version = w.qr_version) AS phones,
             w.created_at
           FROM guest_wallets w
           JOIN companies c ON c.id = w.company_id
@@ -100,7 +102,7 @@ export async function GET(req: Request) {
     wallets: wallets.map((w) => ({
       id: w.id, guestName: w.guestName, roomOrRef: w.roomOrRef, company: w.company,
       balance: fmt(w.balance), initial: fmt(w.initial), status: w.status,
-      stopReason: w.stopReason, phone: w.phone, email: w.email, expiresAt: w.expiresAt
+      stopReason: w.stopReason, phone: w.phone, email: w.email, expiresAt: w.expiresAt, phones: w.phones
     })),
     count,
     page,

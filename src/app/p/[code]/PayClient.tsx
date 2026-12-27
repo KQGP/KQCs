@@ -15,7 +15,6 @@ export default function PayClient({ code, amount, merchant, state, cards }: Prop
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ balance: string } | null>(null);
-  const [link, setLink] = useState('');
   const selected = payable.find((c) => c.id === chosen) ?? payable[0];
 
   async function pay() {
@@ -30,13 +29,6 @@ export default function PayClient({ code, amount, merchant, state, cards }: Prop
       setError(t('No connection. Tap again, you are charged only once.', 'لا يوجد اتصال. اضغط مرة أخرى، يتم الخصم مرة واحدة فقط.'));
     }
     setBusy(false);
-  }
-
-  async function addCard(e: React.FormEvent) {
-    e.preventDefault(); setError('');
-    const r = await fetch('/api/wallet/link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: link }) });
-    const j = await r.json().catch(() => ({}));
-    if (j.saved) { setLink(''); router.refresh(); } else setError(t('That card link is not valid any more.', 'رابط البطاقة هذا لم يعد صالحاً.'));
   }
 
   const success = done || state === 'MINE';
@@ -74,13 +66,7 @@ export default function PayClient({ code, amount, merchant, state, cards }: Prop
                 </fieldset>
               )}
               {selected && <button className="btn btn-lg mt-4 w-full" disabled={busy} onClick={pay}>{busy ? '…' : t(`Confirm payment of ${amount} SAR`, `تأكيد دفع ${amount} ريال`)}</button>}
-              {!selected && (
-                <form onSubmit={addCard} className="mt-4 space-y-2 text-start">
-                  <p className="text-sm">{cards.length ? t('None of your cards can pay this amount. You can add another card.', 'لا توجد بطاقة تكفي لهذا المبلغ. يمكنك إضافة بطاقة أخرى.') : t('No card is saved in this browser yet. Open your card link here once, or paste it below.', 'لا توجد بطاقة محفوظة في هذا المتصفح. افتح رابط بطاقتك هنا مرة واحدة أو الصقه أدناه.')}</p>
-                  <input className="input" dir="ltr" required placeholder="https://…/pass/…" value={link} onChange={(e) => setLink(e.target.value)} />
-                  <button className="btn w-full">{t('Add card', 'إضافة البطاقة')}</button>
-                </form>
-              )}
+              {!selected && <p className="mt-4 text-sm font-semibold">{cards.every((c) => c.stopped) && cards.length ? t('Your cards are stopped. Contact the front desk.', 'بطاقاتك موقوفة. تواصل مع الاستقبال.') : cards.length ? t('None of your cards has enough balance for this payment.', 'لا توجد بطاقة برصيد كافٍ لهذا الدفع.') : t('No card is saved in this browser. Open your card link here once, then tap again.', 'لا توجد بطاقة محفوظة في هذا المتصفح. افتح رابط بطاقتك هنا مرة واحدة ثم المس الجهاز مجدداً.')}</p>}
             </>
           )}
           {error && <p role="alert" className="mt-3 rounded-lg bg-bad/10 px-3 py-2 text-sm font-medium text-bad">{error}</p>}

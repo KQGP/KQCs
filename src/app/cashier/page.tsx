@@ -21,7 +21,10 @@ type Charge = { status: 'PENDING' | 'PAID' | 'CANCELLED'; amount: string; txId: 
 function Cashier() {
   const dev = useDevice();
   const [chargeId, setChargeId] = useState('');
-  const [sending, setSending] = useState(false);
+  const [camOn, setCamOn] = useState(true);
+  const [tap, setTap] = useState<'off' | 'sending' | 'ready' | 'failed'>('off');
+  /** One "Pay" press. The camera and the display run together; whichever pays first wins. */
+  const session = useRef<{ charge: Promise<string | null>; busy: boolean } | null>(null);
   const { t, lang } = useLang();
   const { confirm, toast } = useUI();
   const loc = lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB';
@@ -31,7 +34,7 @@ function Cashier() {
   const [loginBusy, setLoginBusy] = useState(false);
   const [err, setErr] = useState('');
   const [tab, setTab] = useState<'pay' | 'history' | 'payments'>('pay');
-  const [phase, setPhase] = useState<'keypad' | 'scan' | 'tap' | 'result'>('keypad');
+  const [phase, setPhase] = useState<'keypad' | 'pay' | 'result'>('keypad');
   const [amount, setAmount] = useState('');
   const [res, setRes] = useState<Res | null>(null);
   const [retrying, setRetrying] = useState(false);
@@ -56,6 +59,9 @@ function Cashier() {
 
   useEffect(() => { api<{ name: string }>('/api/cashier/me').then((r) => { if (r.ok) setShop(r.data.name); setChecked(true); }); }, []);
 
+  useEffect(() => { try { setCamOn(localStorage.getItem('kqcs.cam') !== '0'); } catch { /* private mode */ } }, []);
+  useEffect(() => { if (!shop) { setPhase('keypad'); setChargeId(''); session.current = null; } }, [shop]);
+
   const beep = (ok: boolean) => {
     const ctx = audio.current; if (!ctx) return;
     const tone = (f: number, start: number, dur: number, type: OscillatorType) => {
@@ -69,7 +75,20 @@ function Cashier() {
 
   const doRedeem = useCallback(async (token: string) => {
     lastToken.current = token;
+    const ses = session.current;
+    if (ses) ses.busy = true;
+    setChargeId('');
     try {
+      // Before charging the scanned card, close the tap link, so the customer can't also pay from their phone.
+      const id = await ses?.charge;
+      if (id) {
+        const c = await api<Charge>(`/api/terminal/charge/${id}`, { method: 'DELETE' });
+        if (c.status === 401) { setShop(null); return; }
+        if (!c.ok) throw new Error('not cancelled');
+        if (c.data.status === 'PAID') { settleRef.current(c.data, true); return; }
+        if (ses) ses.charge = Promise.resolve(null);
+        void dev.clear();
+      }
       const r = await api<Res & { error?: string }>('/api/redeem', { body: { token, amount, idempotencyKey: idemKey.current } });
       if (r.status === 401) { setShop(null); setErr(r.data.error ?? 'Signed out'); return; }
       const j: Res = r.ok ? r.data : { status: 'DECLINED', amount, balanceAfter: null, reason: 'Network/server error - not charged', retryable: true };
@@ -91,7 +110,7 @@ function Cashier() {
   }, [getReaderVideo]);
 
   useEffect(() => {
-    if (phase !== 'scan') return;
+    if (phase !== 'pay' || !camOn) return;
     let stopped = false;
     let scanner: import('html5-qrcode').Html5Qrcode | null = null;
     let activeTrack: MediaStreamTrack | null = null;
@@ -136,7 +155,7 @@ function Cashier() {
       if (stopped) return;
       if (!navigator.mediaDevices?.getUserMedia) {
         setErr(tRef.current('Camera unavailable. Open over HTTPS and allow camera access.', 'الكاميرا غير متاحة. افتح الصفحة عبر HTTPS واسمح بالوصول.'));
-        setPhase('keypad');
+        setCamOn(false);
         return;
       }
       const { Html5Qrcode } = await import('html5-qrcode');
@@ -202,7 +221,7 @@ function Cashier() {
         if (stopped) return;
         await stopAndClear(scanner);
         setErr(tRef.current('Camera unavailable. Allow camera access and retry.', 'الكاميرا غير متاحة. اسمح بالوصول وأعد المحاولة.'));
-        setPhase('keypad');
+        setCamOn(false); // tap payment keeps working
       }
     };
 
@@ -218,12 +237,12 @@ function Cashier() {
       const s = scanner;
       camOpRef.current = current.finally(() => stopAndClear(s));
     };
-  }, [phase, facing, getReaderVideo, getReaderVideoTrack]);
+  }, [phase, camOn, facing, getReaderVideo, getReaderVideoTrack]);
 
   /** The website's answer is the truth, also when the customer paid just before a cancel. */
   function settle(c: Charge, cancelled: boolean) {
     if (c.status === 'PENDING') return;
-    setChargeId(''); void dev.clear();
+    setChargeId(''); session.current = null; void dev.clear();
     if (c.status === 'PAID') {
       setRes({ status: 'APPROVED', amount: c.amount, balanceAfter: null, guestName: c.guest, txId: c.txId }); setPhase('result'); beep(true);
     } else {
@@ -232,45 +251,71 @@ function Cashier() {
     }
   }
 
-  async function startTap() {
-    audio.current ??= new AudioContext(); audio.current.resume(); setErr(''); setSending(true);
-    try {
-      const r = await api<{ id: string; url: string; error?: string }>('/api/terminal/charge', { body: { amount } });
-      if (r.status === 401) { setShop(null); return; }
-      if (!r.ok) { setErr(r.data.error ?? 'Error'); return; }
+  function startPay() {
+    audio.current ??= new AudioContext(); audio.current.resume();
+    idemKey.current = crypto.randomUUID(); setErr(''); setChargeId(''); setPhase('pay');
+    const ses = { charge: Promise.resolve<string | null>(null), busy: false };
+    session.current = ses;
+    if (dev.status !== 'ready') { setTap('off'); return; }
+    setTap('sending');
+    const current = () => session.current === ses && !ses.busy;
+    const created = api<{ id: string; url: string; error?: string }>('/api/terminal/charge', { body: { amount } });
+    ses.charge = created.then((r) => (r.ok ? r.data.id : null), () => null);
+    void (async () => {
       try {
+        const r = await created;
+        if (r.status === 401) { setShop(null); return; }
+        if (!r.ok) throw new Error();
+        if (!current()) return;
+        setChargeId(r.data.id);
         await dev.show({ url: r.data.url, org: 'PAY', guest: shop ?? '', balance: amount, expiresAt: 'Tap or scan', plainDate: true });
+        // Finished too late (already scanned or cancelled): take the link off the display again.
+        if (current()) setTap('ready'); else if (!session.current || session.current === ses) void dev.clear();
       } catch {
-        await api(`/api/terminal/charge/${r.data.id}`, { method: 'DELETE' });
-        setErr(t('The display did not answer. Check the cable.', 'الشاشة لا تستجيب. تحقق من الكابل.'));
-        return;
+        const id = await ses.charge;
+        if (id) await api(`/api/terminal/charge/${id}`, { method: 'DELETE' }).catch(() => {});
+        if (current()) { setChargeId(''); setTap('failed'); }
       }
-      setChargeId(r.data.id); setPhase('tap');
-    } catch {
-      setErr(t('No connection. Nothing was charged.', 'لا يوجد اتصال. لم يتم خصم أي مبلغ.'));
-    } finally { setSending(false); }
+    })();
   }
 
-  async function cancelTap() {
+  async function cancelPay() {
+    const ses = session.current;
+    if (ses?.busy) return;
+    if (ses) ses.busy = true;
     try {
-      const r = await api<Charge>(`/api/terminal/charge/${chargeId}`, { method: 'DELETE' });
-      if (r.ok) return settle(r.data, true);
-      if (r.status === 401) return setShop(null);
-    } catch { /* offline */ }
-    toast(t('No connection. Check History before charging again.', 'لا يوجد اتصال. راجع السجل قبل التحصيل مرة أخرى.'), 'bad');
+      const id = await ses?.charge;
+      if (id) {
+        const r = await api<Charge>(`/api/terminal/charge/${id}`, { method: 'DELETE' });
+        if (r.status === 401) return setShop(null);
+        if (!r.ok) throw new Error();
+        if (r.data.status === 'PAID') return settle(r.data, true);
+      }
+      session.current = null; setChargeId(''); setErr(''); setPhase('keypad'); void dev.clear();
+    } catch {
+      if (ses) ses.busy = false;
+      toast(t('No connection. Check History before charging again.', 'لا يوجد اتصال. راجع السجل قبل التحصيل مرة أخرى.'), 'bad');
+    }
+  }
+
+  function toggleCam() {
+    setErr('');
+    setCamOn((on) => { try { localStorage.setItem('kqcs.cam', on ? '0' : '1'); } catch { /* private mode */ } return !on; });
   }
 
   const settleRef = useRef(settle);
   settleRef.current = settle;
   useEffect(() => {
     if (!chargeId) return;
+    let live = true;
     const i = setInterval(async () => {
       try {
         const r = await api<Charge>(`/api/terminal/charge/${chargeId}`, { noCache: true });
+        if (!live || session.current?.busy) return; // a scan or cancel is in charge now
         if (r.ok) settleRef.current(r.data, false); else if (r.status === 401) setShop(null);
       } catch { /* try again on the next tick */ }
     }, 2000);
-    return () => clearInterval(i);
+    return () => { live = false; clearInterval(i); };
   }, [chargeId]);
 
   async function toggleTorch() {
@@ -319,8 +364,10 @@ function Cashier() {
     if (a.includes('.') && a.split('.')[1].length >= 2) return a;
     return a.length >= 7 ? a : a + k;
   });
-  const startScan = () => { audio.current ??= new AudioContext(); audio.current.resume(); idemKey.current = crypto.randomUUID(); setErr(''); setPhase('scan'); };
-  const done = () => { setRes(null); setAmount(''); setPhase('keypad'); };
+  const done = () => {
+    // Never leave a tap link open behind the next customer.
+    void session.current?.charge.then((id) => { if (id) { api(`/api/terminal/charge/${id}`, { method: 'DELETE' }).catch(() => {}); void dev.clear(); } });
+    session.current = null; setRes(null); setAmount(''); setPhase('keypad'); };
 
   async function undo(txId: string, amountText: string, after: () => void) {
     if (!(await confirm({ title: t('Undo this charge?', 'التراجع عن هذه العملية؟'), message: t(`${amountText} SAR goes back to the guest.`, `يعود مبلغ ${amountText} ريال إلى الضيف.`), confirmText: t('Undo charge', 'تراجع'), danger: true }))) return;
@@ -382,7 +429,7 @@ function Cashier() {
         <div className="flex items-center gap-2"><LangToggle /><button aria-label="Sign out" className="rounded-lg p-2 hover:bg-white/10" onClick={async () => { await fetch('/api/cashier/me', { method: 'DELETE' }); setShop(null); }}><LogOut size={18} /></button></div>
       </header>
       <nav className="grid grid-cols-3 gap-1 rounded-2xl bg-ink/5 p-1">
-        {(['pay', 'history', 'payments'] as const).map((k) => <button key={k} onClick={() => { if (phase === 'tap') return; setTab(k); if (phase === 'scan') setPhase('keypad'); }} className={`rounded-xl py-2.5 text-sm font-semibold ${tab === k ? 'bg-white shadow-sm' : 'text-ink/60'}`}>{k === 'pay' ? t('Charge', 'تحصيل') : k === 'history' ? t('History', 'السجل') : t('Payments', 'المدفوعات')}</button>)}
+        {(['pay', 'history', 'payments'] as const).map((k) => <button key={k} onClick={() => { if (phase === 'pay') return; setTab(k); }} className={`rounded-xl py-2.5 text-sm font-semibold ${tab === k ? 'bg-white shadow-sm' : 'text-ink/60'}`}>{k === 'pay' ? t('Charge', 'تحصيل') : k === 'history' ? t('History', 'السجل') : t('Payments', 'المدفوعات')}</button>)}
       </nav>
 
       {tab === 'pay' && phase === 'keypad' && (<>
@@ -391,24 +438,21 @@ function Cashier() {
         <div className="grid grid-cols-3 gap-2" dir="ltr">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map((k) => <button key={k} onClick={() => key(k)} aria-label={k === 'del' ? 'Delete' : k} className="rounded-2xl bg-white py-5 text-3xl font-bold shadow-card transition active:scale-95 active:bg-ink/10">{k === 'del' ? <Delete className="mx-auto" /> : k}</button>)}
         </div>
-        <button className="btn btn-lg mt-1 w-full" disabled={sending || !(Number(amount) > 0)} onClick={startScan}><ScanLine />{t('Scan guest pass', 'مسح بطاقة الضيف')}</button>
-        {dev.status === 'ready' && <button className="btn-ghost w-full" disabled={sending || !(Number(amount) > 0)} onClick={startTap}>{sending ? '…' : t('Tap to pay', 'الدفع باللمس')}</button>}
+        <button className="btn btn-lg mt-1 w-full" disabled={!(Number(amount) > 0)} onClick={startPay}><ScanLine />{t('Pay', 'دفع')}</button>
         {dev.status === 'disconnected' && <button className="btn-ghost w-full" onClick={() => dev.connect()}>{t('Connect display', 'توصيل الشاشة')}</button>}
         {dev.error && <p className="text-center text-xs text-bad">{dev.error}</p>}
       </>)}
 
-      {tab === 'pay' && phase === 'tap' && (
-        <div className="space-y-4 rounded-2xl bg-white p-6 text-center shadow-card">
-          <div className="text-5xl font-extrabold tabular-nums" dir="ltr">{amount} SAR</div>
-          <p className="font-semibold">{t('Ask the customer to tap or scan, then confirm on their phone.', 'اطلب من العميل لمس الجهاز أو مسح الرمز ثم التأكيد من هاتفه.')}</p>
-          <RefreshCw className="mx-auto animate-spin text-ink/40" />
-          <button className="btn-ghost w-full" onClick={cancelTap}>{t('Cancel', 'إلغاء')}</button>
-        </div>
-      )}
-
-      {tab === 'pay' && phase === 'scan' && (<>
+      {tab === 'pay' && phase === 'pay' && (<>
         <div className="text-center text-3xl font-extrabold tabular-nums" dir="ltr">{amount} SAR</div>
-        <div className="relative mx-auto aspect-square w-[min(100%,22rem,calc(100dvh_-_17rem))] min-w-[12rem] shrink-0 overflow-hidden rounded-2xl bg-black">
+        <label className="flex items-center justify-between rounded-2xl bg-white px-4 py-2.5 font-semibold shadow-card">
+          {t('Camera', 'الكاميرا')}
+          <button type="button" role="switch" aria-checked={camOn} onClick={toggleCam} dir="ltr" className={`flex h-7 w-12 items-center rounded-full p-1 transition ${camOn ? 'justify-end bg-ok' : 'justify-start bg-ink/20'}`}><span className="h-5 w-5 rounded-full bg-white shadow" /></button>
+        </label>
+        {tap !== 'off' && <p role="status" className={`text-center text-sm font-medium ${tap === 'failed' ? 'text-bad' : 'text-ink/70'}`}>{tap === 'sending' ? t('Sending to the display…', 'جارٍ الإرسال إلى الشاشة…') : tap === 'ready' ? t('Display ready: customer can tap or scan it.', 'الشاشة جاهزة: يمكن للعميل اللمس أو المسح.') : t('Tap payment did not start. Check the display and connection.', 'لم يبدأ الدفع باللمس. تحقق من الشاشة والاتصال.')}</p>}
+        {tap === 'off' && !camOn && <p className="text-center text-sm font-medium text-bad">{t('Turn the camera on, or cancel and connect the display.', 'شغّل الكاميرا، أو ألغِ ووصّل الشاشة.')}</p>}
+        {err && <p role="alert" className="rounded-lg bg-bad/10 px-3 py-2 text-sm font-medium text-bad">{err}</p>}
+        <div className={`${camOn ? '' : 'hidden'} relative mx-auto aspect-square w-[min(100%,22rem,calc(100dvh_-_22rem))] min-w-[12rem] shrink-0 overflow-hidden rounded-2xl bg-black`}>
           <div id="reader" ref={readerRef} className="h-full w-full overflow-hidden" />
           {camReady && <div className="pointer-events-none absolute inset-[12%] rounded-2xl border-4 border-white/90" />}
           {!camReady && (
@@ -421,9 +465,9 @@ function Cashier() {
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          {torchSupported && <button type="button" className="btn-ghost flex-1 !px-3" onClick={toggleTorch}>{torchOn ? <FlashlightOff size={16} /> : <Flashlight size={16} />}{torchOn ? t('Flash off', 'إطفاء الفلاش') : t('Flash on', 'تشغيل الفلاش')}</button>}
-          {hasMultiCam && <button type="button" className="btn-ghost flex-1 !px-3" onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))}><SwitchCamera size={16} />{t('Switch camera', 'تبديل الكاميرا')}</button>}
-          <button type="button" className="btn-ghost flex-1 !px-3" onClick={() => setPhase('keypad')}>{t('Cancel', 'إلغاء')}</button>
+          {camOn && torchSupported && <button type="button" className="btn-ghost flex-1 !px-3" onClick={toggleTorch}>{torchOn ? <FlashlightOff size={16} /> : <Flashlight size={16} />}{torchOn ? t('Flash off', 'إطفاء الفلاش') : t('Flash on', 'تشغيل الفلاش')}</button>}
+          {camOn && hasMultiCam && <button type="button" className="btn-ghost flex-1 !px-3" onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))}><SwitchCamera size={16} />{t('Switch camera', 'تبديل الكاميرا')}</button>}
+          <button type="button" className="btn-ghost flex-1 !px-3" onClick={cancelPay}>{t('Cancel', 'إلغاء')}</button>
         </div>
       </>)}
 

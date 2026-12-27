@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { CalendarPlus, ChevronLeft, ChevronRight, PauseCircle, PlayCircle, Plus, RefreshCw, Search, XCircle } from 'lucide-react';
+import { Smartphone, CalendarPlus, ChevronLeft, ChevronRight, PauseCircle, PlayCircle, Plus, RefreshCw, Search, XCircle } from 'lucide-react';
 import SendPanel from '@/components/SendPanel';
 import { useDevice } from '@/lib/device';
 import { useMe } from '@/components/AppShell';
@@ -11,7 +11,7 @@ import { Badge, BusyButton, Field, Modal, PageHeader, Stat, useUI } from '@/comp
 import { api, getCached, money, noLeadingZero, useRefetchOnFocus } from '@/lib/client';
 
 type Co = { id: string; name: string };
-type W = { id: string; guestName: string; roomOrRef: string; company: string; balance: string; initial: string; status: string; stopReason: string | null; phone: string | null; email: string | null; expiresAt: string };
+type W = { id: string; guestName: string; roomOrRef: string; company: string; balance: string; initial: string; status: string; stopReason: string | null; phone: string | null; email: string | null; expiresAt: string; phones: number };
 type Tx = { id: string; at: string; type: string; amount: string; status: string; restaurant: string | null; reason: string | null; actor: string | null; cancelled: { at: string; by: string | null; creditReturned: boolean } | null };
 type Detail = { url: string; wallet: Omit<W, 'initial'> & { initial: string; token: string }; transactions: Tx[] };
 
@@ -133,7 +133,7 @@ export default function Hotel() {
   }
 
   const cols: Col<W>[] = [
-    { header: t('Guest', 'الضيف'), primary: true, cell: (w) => <span className="font-semibold">{w.guestName}</span> },
+    { header: t('Guest', 'الضيف'), primary: true, cell: (w) => <span className="inline-flex items-center gap-2"><span className="font-semibold">{w.guestName}</span><span className="inline-flex items-center gap-0.5 rounded-full bg-ink/5 px-2 py-0.5 text-xs text-ink/60" title={t('Devices that have this card saved', 'الأجهزة التي حفظت هذه البطاقة')}><Smartphone size={11} />{w.phones}</span></span> },
     { header: t('Room/ID', 'الغرفة'), cell: (w) => w.roomOrRef },
     { header: t('Company', 'الشركة'), cell: (w) => w.company },
     { header: t('Balance', 'الرصيد'), cell: (w) => <span className="tabular-nums"><b>{w.balance}</b> <span className="text-ink/50">/ {w.initial}</span></span> },
