@@ -13,6 +13,7 @@
 */
 #include <Arduino.h>
 #include <Preferences.h>
+#include <Wire.h>
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
 #include "protocol.h"

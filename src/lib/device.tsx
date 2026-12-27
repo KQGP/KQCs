@@ -39,7 +39,6 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
   const displayGen = useRef(0);
   const showingRef = useRef(false);
 
-  useEffect(() => { const v = localStorage.getItem('kqcs.autoShow'); if (v !== null) setAutoShowState(v === '1'); }, []);
   const setAutoShow = (v: boolean) => { setAutoShowState(v); localStorage.setItem('kqcs.autoShow', v ? '1' : '0'); };
   const failAll = (msg: string) => { pending.current.forEach((p) => { clearTimeout(p.timer); p.reject(new Error(msg)); }); pending.current.clear(); };
 

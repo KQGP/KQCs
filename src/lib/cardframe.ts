@@ -6,7 +6,7 @@ export const DEFAULT_H = 320;
 export const W = DEFAULT_W;
 export const H = DEFAULT_H;
 
-export type FrameData = { url: string; org: string; guest: string; balance: string; expiresAt: string; room?: string };
+export type FrameData = { url: string; org: string; guest: string; balance: string; expiresAt: string; room?: string; plainDate?: boolean };
 
 /**
  * Pack RGBA pixels into 1 bit each (1 = black), 8 pixels per byte, leftmost pixel = highest bit, row after row.
@@ -113,7 +113,7 @@ function renderPortrait(ctx: Ctx, d: FrameData, w: number, h: number) {
     ctx.fillText(f.lines[0] ?? '', w - pad, rowY + 1);
   }
   let date = { text: d.expiresAt, px: 9 };
-  search: for (const variant of [`until ${d.expiresAt}`, `exp ${d.expiresAt}`, d.expiresAt]) {
+  search: for (const variant of d.plainDate ? [d.expiresAt] : [`until ${d.expiresAt}`, `exp ${d.expiresAt}`, d.expiresAt]) {
     for (let px = 11; px >= (variant === d.expiresAt ? 9 : 10); px--) {
       ctx.font = `700 ${px}px ${FONT}`;
       if (ctx.measureText(variant).width <= colW) { date = { text: variant, px }; break search; }

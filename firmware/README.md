@@ -6,6 +6,10 @@ and (optionally) writes the card link to an **ST25DV16K** NFC tag so a phone can
 **Status:** the protocol and NFC encoding are tested on a PC (`firmware/tests`). The screen and I2C parts have **not** been run on real
 hardware by me, so expect to adjust a pin or two on first start.
 
+**The same sketch and wiring are used at the cashier desk:** plug the board into the cashier PC, open `/cashier`, press *Connect display*, type the amount and press *Tap to pay*.
+
+If a new board shows a mirrored or scrambled picture, open the Arduino Serial Monitor at 921600 baud and send `{"cmd":"config","panel":"ili9341"}` (or add `"mirror":1`). Close the monitor afterwards.
+
 ## How it works
 1. In the website, the browser draws the whole screen (KQCs, name, room, balance, expiry, QR; Arabic works) as a 240x320 black-and-white picture.
 2. It sends that picture to the ESP32 over USB (one text line, 921600 baud). The ESP32 shows it.
@@ -26,19 +30,6 @@ Works in Chrome or Edge on a PC (Web Serial is not available in Safari/Firefox o
 2. Library Manager -> install **LovyanGFX** (by lovyan03).
 3. Open `firmware/kqcs-display/kqcs-display.ino` (keep the `.h` files next to it) -> Upload.
 4. The screen shows **KQCs / Ready for the next card**.
-
-## If the screen looks wrong (reversed letters, scrambled pixels, wrong colours)
-You do **not** need to re-flash. In the website: sidebar -> *Card display* -> **Display setup**. Press **Show test pattern**: the big **F** must read normally, the colour boxes must match their letters, and the grid at the bottom must be clean. Then change the settings and press **Save and restart display**.
-
-| What you see | Change |
-|---|---|
-| Letters reversed / mirrored | Tick **Mirror** |
-| Scrambled pixels in part of the screen, or the picture is garbage | Switch **Display chip** (ST7789 <-> ILI9341). Boards with two USB ports are usually ST7789 |
-| White looks black and black looks white | **Colours inverted**: On / Off |
-| Red and blue swapped | Tick **Swap red and blue** |
-| Upside down or sideways | **Rotation** |
-
-The settings are saved in the board, so they survive power-offs. The pin numbers (SPI and backlight) are the only things still set in the code: if the screen stays completely dark, check them against your board's documentation.
 
 ## NFC wiring (ST25DV16K -> ESP32)
 | ST25DV | ESP32 |

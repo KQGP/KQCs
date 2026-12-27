@@ -1,3 +1,4 @@
+import { hideBalance } from '@/lib/money';
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
@@ -50,7 +51,7 @@ export async function GET(req: Request) {
     const filtered = all.filter((x) => status === 'APPROVED' ? x.status === 'APPROVED' && !x.reversedBy : status === 'UNDONE' ? x.status === 'APPROVED' && !!x.reversedBy : status === 'DECLINED' ? x.status === 'DECLINED' : true);
     const label = (x: (typeof all)[number]) => (x.status === 'DECLINED' ? 'Declined' : x.reversedBy ? 'Undone' : 'Paid');
     const head = ['date', 'guest', 'room_or_ref', 'status', 'amount_sar', 'note'];
-    const body = filtered.map((x) => [x.createdAt.toISOString(), x.wallet.guestName, x.wallet.roomOrRef, label(x), fmt(x.amount), x.declineReason ?? '']);
+    const body = filtered.map((x) => [x.createdAt.toISOString(), x.wallet.guestName, x.wallet.roomOrRef, label(x), fmt(x.amount), hideBalance(x.declineReason ?? '')]);
     return new NextResponse('\uFEFF' + [head, ...body].map((r) => r.map(csvCell).join(',')).join('\n'), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="meals-${from}_${to}.csv"` } });
   }
 
@@ -132,6 +133,7 @@ export async function GET(req: Request) {
     rows: rows.map((x) => ({
       ...x,
       amount: fmt(x.amount),
+      reason: x.reason && hideBalance(x.reason),
       canUndo: x.status === 'Paid' && now - new Date(x.at).getTime() <= UNDO_MINUTES * 60_000
     }))
   });
