@@ -13,7 +13,7 @@ export function useArchive(kind: 'company' | 'merchant', reload: () => void) {
   const [blocked, setBlocked] = useState<{ name: string; reasons: Reason[] } | null>(null);
 
   const say = (r: Reason) => ({
-    CARD_BALANCE: t(`Cards still hold ${r.value} SAR. Let them expire or cancel them first.`, `ما زالت البطاقات تحمل ${r.value} ريال. دعها تنتهي أو ألغها أولاً.`),
+    CARD_BALANCE: t(`Coupons still hold ${r.value} SAR. Let them expire or cancel them first.`, `ما زالت القسائم تحمل ${r.value} ريال. دعها تنتهي أو ألغها أولاً.`),
     UNPAID_INVOICES: t(`${r.value} invoice(s) are still unpaid.`, `توجد ${r.value} فاتورة غير مدفوعة.`),
     UNINVOICED: t(`${r.value} SAR of purchases are not invoiced yet (or are over-invoiced).`, `يوجد ${r.value} ريال من المشتريات غير مفوترة (أو مفوترة بالزيادة).`),
     OWED: t(`${r.value} SAR is still owed to this merchant. Record the payout first.`, `ما زال هناك ${r.value} ريال مستحقة لهذا التاجر. سجّل الدفعة أولاً.`)

@@ -38,7 +38,7 @@ export default function Companies() {
     const r = await api('/api/companies', { method: 'PATCH', body: c.active ? { id: c.id, active: false, stopCards: stop } : { id: c.id, active: true, resumeCards: stop } });
     setBusy(false);
     if (!r.ok) return toast(r.data.error, 'bad');
-    toast(c.active ? (stop ? t(`Disabled. ${r.data.cards} cards stopped.`, `تم التعطيل وإيقاف ${r.data.cards} بطاقة.`) : t('Disabled. Existing cards keep working.', 'تم التعطيل. البطاقات الحالية تعمل.')) : (stop ? t(`Enabled. ${r.data.cards} cards resumed.`, `تم التفعيل واستئناف ${r.data.cards} بطاقة.`) : t('Enabled.', 'تم التفعيل.')));
+    toast(c.active ? (stop ? t(`Disabled. ${r.data.cards} cards stopped.`, `تم التعطيل وإيقاف ${r.data.cards} بطاقة.`) : t('Disabled. Existing coupons keep working.', 'تم التعطيل. القسائم الحالية تعمل.')) : (stop ? t(`Enabled. ${r.data.cards} cards resumed.`, `تم التفعيل واستئناف ${r.data.cards} بطاقة.`) : t('Enabled.', 'تم التفعيل.')));
     setChoice(null); load();
   }
   async function remove(c: C) {
@@ -53,7 +53,7 @@ export default function Companies() {
     { header: t('Email', 'البريد'), hideOnMobile: true, cell: (c) => <span className="text-ink/70">{c.contactEmail || '—'}</span> },
     { header: t('Credit limit', 'حد الائتمان'), cell: (c) => <span className="tabular-nums">{Number(c.creditLimit) > 0 ? money(c.creditLimit) : t('No limit', 'بدون حد')}</span> },
     { header: t('Unspent credit', 'رصيد غير مستخدم'), cell: (c) => <b className="tabular-nums">{money(c.outstanding)}</b> },
-    { header: t('Live cards', 'بطاقات فعالة'), cell: (c) => <span className="tabular-nums">{c.liveCards}{c.stoppedByCompany > 0 && <span className="ms-1 text-xs text-warn">(+{c.stoppedByCompany} {t('stopped', 'موقوفة')})</span>}</span> },
+    { header: t('Live coupons', 'قسائم فعالة'), cell: (c) => <span className="tabular-nums">{c.liveCards}{c.stoppedByCompany > 0 && <span className="ms-1 text-xs text-warn">(+{c.stoppedByCompany} {t('stopped', 'موقوفة')})</span>}</span> },
     { header: t('Status', 'الحالة'), cell: (c) => <Badge tone={c.archived ? 'muted' : c.active ? 'ok' : 'bad'}>{c.archived ? t('Archived', 'مؤرشفة') : c.active ? t('Active', 'نشطة') : t('Disabled', 'معطلة')}</Badge> },
     { header: '', actions: true, cell: (c) => c.archived ? (owner ? <button className="btn-ghost btn-sm" onClick={() => arch.restore(c)}><ArchiveRestore size={13} />{t('Restore', 'استعادة')}</button> : null) : (<>
       <button className="btn-ghost btn-sm" onClick={() => setForm({ id: c.id, name: c.name, contactEmail: c.contactEmail, creditLimit: Number(c.creditLimit) > 0 ? c.creditLimit : '' })}><Pencil size={13} />{t('Edit', 'تعديل')}</button>
@@ -65,8 +65,8 @@ export default function Companies() {
 
   return (
     <>
-      <PageHeader title={t('Companies', 'الشركات')} subtitle={t('Client companies that guests are issued credit under. Reception picks from this list.', 'الشركات العميلة التي تُصدر البطاقات باسمها. يختار الاستقبال من هذه القائمة.')} actions={<><button className="btn-ghost" onClick={() => setShowArchived((v) => !v)}>{showArchived ? t('Hide archived', 'إخفاء المؤرشف') : `${t('Show archived', 'عرض المؤرشف')}${cs ? ` (${cs.filter((x) => x.archived).length})` : ''}`}</button><button className="btn" onClick={() => setForm({ name: '', contactEmail: '', creditLimit: '' })}><Plus size={16} />{t('Add company', 'إضافة شركة')}</button></>} />
-      <div className="card !p-0"><DataTable rows={cs ? cs.filter((c) => showArchived || !c.archived) : null} cols={cols} rowKey={(c) => c.id} rowClass={(c) => (c.active && !c.archived ? '' : 'opacity-60')} empty={t('No companies yet. Add one so reception can issue passes.', 'لا توجد شركات. أضف شركة ليتمكن الاستقبال من الإصدار.')} /></div>
+      <PageHeader title={t('Companies', 'الشركات')} subtitle={t('Client companies that guests are issued credit under. Reception picks from this list.', 'الشركات العميلة التي تُصدر القسائم باسمها. يختار الاستقبال من هذه القائمة.')} actions={<><button className="btn-ghost" onClick={() => setShowArchived((v) => !v)}>{showArchived ? t('Hide archived', 'إخفاء المؤرشف') : `${t('Show archived', 'عرض المؤرشف')}${cs ? ` (${cs.filter((x) => x.archived).length})` : ''}`}</button><button className="btn" onClick={() => setForm({ name: '', contactEmail: '', creditLimit: '' })}><Plus size={16} />{t('Add company', 'إضافة شركة')}</button></>} />
+      <div className="card !p-0"><DataTable rows={cs ? cs.filter((c) => showArchived || !c.archived) : null} cols={cols} rowKey={(c) => c.id} rowClass={(c) => (c.active && !c.archived ? '' : 'opacity-60')} empty={t('No companies yet. Add one so reception can issue coupons.', 'لا توجد شركات. أضف شركة ليتمكن الاستقبال من الإصدار.')} /></div>
 
       {form && (
         <Modal title={form.id ? t('Edit company', 'تعديل الشركة') : t('Add company', 'إضافة شركة')} onClose={() => setForm(null)}>
@@ -84,14 +84,14 @@ export default function Companies() {
         <Modal title={choice.c.active ? t('Disable', 'تعطيل') + ' ' + choice.c.name : t('Enable', 'تفعيل') + ' ' + choice.c.name} onClose={() => setChoice(null)}>
           <div className="space-y-3">
             {choice.c.active ? (<>
-              <p className="text-sm text-ink/70">{t('A disabled company cannot get new cards. What should happen to its existing cards?', 'لا يمكن إصدار بطاقات جديدة لشركة معطلة. ماذا نفعل ببطاقاتها الحالية؟')}</p>
-              {([[false, t('Keep existing cards working', 'إبقاء البطاقات الحالية تعمل'), t('Only block new cards.', 'منع إصدار بطاقات جديدة فقط.')], [true, t(`Stop all ${choice.c.liveCards} live cards`, `إيقاف كل البطاقات الفعالة (${choice.c.liveCards})`), t('Payments are declined at once. Balances are kept and you can resume them later.', 'يُرفض الدفع فوراً. تبقى الأرصدة ويمكنك استئنافها لاحقاً.')]] as [boolean, string, string][]).map(([v, title, hint]) => (
+              <p className="text-sm text-ink/70">{t('A disabled company cannot get new coupons. What should happen to its existing coupons?', 'لا يمكن إصدار قسائم جديدة لشركة معطلة. ماذا نفعل بقسائمها الحالية؟')}</p>
+              {([[false, t('Keep existing coupons working', 'إبقاء القسائم الحالية تعمل'), t('Only block new coupons.', 'منع إصدار قسائم جديدة فقط.')], [true, t(`Stop all ${choice.c.liveCards} live cards`, `إيقاف كل القسائم الفعالة (${choice.c.liveCards})`), t('Payments are declined at once. Balances are kept and you can resume them later.', 'يُرفض الدفع فوراً. تبقى الأرصدة ويمكنك استئنافها لاحقاً.')]] as [boolean, string, string][]).map(([v, title, hint]) => (
                 <label key={String(v)} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${choice.stop === v ? 'border-brand bg-brand/5' : 'border-ink/15'}`}>
                   <input type="radio" className="mt-1 accent-brand" checked={choice.stop === v} onChange={() => setChoice({ ...choice, stop: v })} /><span><span className="block font-semibold">{title}</span><span className="text-xs text-ink/60">{hint}</span></span>
                 </label>
               ))}
             </>) : (<>
-              <p className="text-sm text-ink/70">{t('The company can get new cards again.', 'ستتمكن الشركة من الحصول على بطاقات جديدة.')}</p>
+              <p className="text-sm text-ink/70">{t('The company can get new coupons again.', 'ستتمكن الشركة من الحصول على قسائم جديدة.')}</p>
               {choice.c.stoppedByCompany > 0 && <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-ink/15 p-3"><input type="checkbox" className="mt-1 accent-brand" checked={choice.stop} onChange={(e) => setChoice({ ...choice, stop: e.target.checked })} /><span className="font-semibold">{t(`Also resume the ${choice.c.stoppedByCompany} cards stopped when it was disabled`, `استئناف ${choice.c.stoppedByCompany} بطاقة أُوقفت عند التعطيل`)}</span></label>}
             </>)}
             <div className="flex justify-end gap-2 pt-1"><button className="btn-ghost" onClick={() => setChoice(null)}>{t('Cancel', 'إلغاء')}</button><BusyButton busy={busy} className={choice.c.active ? 'btn !bg-bad hover:!bg-bad/90' : 'btn'} onClick={applyToggle}>{choice.c.active ? t('Disable company', 'تعطيل الشركة') : t('Enable company', 'تفعيل الشركة')}</BusyButton></div>

@@ -48,7 +48,7 @@ export async function generateMetadata({ params }: { params: { pass_token: strin
   if (!w) return { title: hotel, robots: { index: false, follow: false } };
   const base = appUrl();
   const title = `${hotel} · ${w.guestName}`.slice(0, 60);
-  const description = 'Prepaid card · بطاقة رصيد. Show this QR code to the cashier.';
+  const description = 'Prepaid coupon · قسيمة رصيد. Show this QR code to the cashier.';
   const image = { url: `${base}/api/passes/${params.pass_token}/qr`, width: 600, height: 600, alt: 'QR code' };
   return {
     title, description, robots: { index: false, follow: false },

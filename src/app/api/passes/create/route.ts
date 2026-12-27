@@ -8,7 +8,7 @@ export async function POST(req: Request) {
   const g = await guard(['ADMIN', 'STAFF']); if (g.res) return g.res;
   try {
     const b = await req.json();
-    if (!b.companyId || !String(b.guestName ?? '').trim() || !String(b.roomOrRef ?? '').trim()) throw new Error('Company, guest name and room/ID are required');
+    if (!b.companyId || !String(b.guestName ?? '').trim() || !String(b.roomOrRef ?? '').trim()) throw new Error('Company, guest name and ID are required');
     let expiresAt: Date;
     if (b.expiresAt) expiresAt = new Date(b.expiresAt);
     else {

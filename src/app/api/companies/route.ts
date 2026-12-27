@@ -140,7 +140,7 @@ export async function DELETE(req: Request) {
     const { id } = await req.json();
     const c = await prisma.company.findUnique({ where: { id: String(id) }, include: { _count: { select: { wallets: true, invoices: true } } } });
     if (!c) throw new Error('Company not found');
-    if (c._count.wallets + c._count.invoices > 0) throw new Error('This company has passes or invoices, so it cannot be deleted. Disable it instead.');
+    if (c._count.wallets + c._count.invoices > 0) throw new Error('This company has coupons or invoices, so it cannot be deleted. Disable it instead.');
     await prisma.company.delete({ where: { id: c.id } });
     await audit(g.s, 'company.delete', c.name);
     return NextResponse.json({ ok: true });

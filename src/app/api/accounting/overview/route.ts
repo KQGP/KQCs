@@ -11,7 +11,7 @@ type OverviewRow = {
   gross: Prisma.Decimal | string | number;
   reversed: Prisma.Decimal | string | number;
   voided: Prisma.Decimal | string | number;
-  meals: number;
+  purchases: number;
   reversals: number;
   passes: number;
   liability: Prisma.Decimal | string | number;
@@ -21,9 +21,9 @@ type OverviewRow = {
   receivables: Prisma.Decimal | string | number;
   receivables_count: number;
   invoiced: Prisma.Decimal | string | number;
-  series: { k: string; net: number; meals: number }[];
-  top_restaurants: { name: string; net: number; meals: number }[];
-  top_companies: { name: string; net: number; meals: number }[];
+  series: { k: string; net: number; purchases: number }[];
+  top_restaurants: { name: string; net: number; purchases: number }[];
+  top_companies: { name: string; net: number; purchases: number }[];
 };
 
 export async function GET(req: Request) {
@@ -48,7 +48,7 @@ export async function GET(req: Request) {
           COALESCE(SUM(amount) FILTER (WHERE type = 'REDEMPTION'), 0) AS gross,
           COALESCE(SUM(amount) FILTER (WHERE type = 'REVERSAL'), 0) AS reversed,
           COALESCE(SUM(amount) FILTER (WHERE type = 'EXPIRY_VOID'), 0) AS voided,
-          (COUNT(*) FILTER (WHERE type = 'REDEMPTION'))::int AS meals,
+          (COUNT(*) FILTER (WHERE type = 'REDEMPTION'))::int AS purchases,
           (COUNT(*) FILTER (WHERE type = 'REVERSAL'))::int AS reversals
         FROM tx_period
       ),
@@ -57,7 +57,7 @@ export async function GET(req: Request) {
         FROM (
           SELECT to_char(timezone('Asia/Riyadh', created_at), ${bucketFmt}) AS k,
                  SUM(CASE WHEN type = 'REVERSAL' THEN -amount ELSE amount END) AS net,
-                 (COUNT(*) FILTER (WHERE type = 'REDEMPTION'))::int AS meals
+                 (COUNT(*) FILTER (WHERE type = 'REDEMPTION'))::int AS purchases
           FROM tx_period
           WHERE type IN ('REDEMPTION', 'REVERSAL')
           GROUP BY 1
@@ -68,7 +68,7 @@ export async function GET(req: Request) {
         FROM (
           SELECT r.name,
                  SUM(CASE WHEN t.type = 'REVERSAL' THEN -t.amount ELSE t.amount END) AS net,
-                 (COUNT(*) FILTER (WHERE t.type = 'REDEMPTION'))::int AS meals
+                 (COUNT(*) FILTER (WHERE t.type = 'REDEMPTION'))::int AS purchases
           FROM tx_period t
           JOIN restaurants r ON r.id = t.restaurant_id
           WHERE t.type IN ('REDEMPTION', 'REVERSAL')
@@ -82,7 +82,7 @@ export async function GET(req: Request) {
         FROM (
           SELECT c.name,
                  SUM(CASE WHEN t.type = 'REVERSAL' THEN -t.amount ELSE t.amount END) AS net,
-                 (COUNT(*) FILTER (WHERE t.type = 'REDEMPTION'))::int AS meals
+                 (COUNT(*) FILTER (WHERE t.type = 'REDEMPTION'))::int AS purchases
           FROM tx_period t
           JOIN guest_wallets w ON w.id = t.wallet_id
           JOIN companies c ON c.id = w.company_id
@@ -102,7 +102,7 @@ export async function GET(req: Request) {
           AND COALESCE(stop_reason, '') <> 'CANCELLED'
       )
       SELECT
-        a.issued, a.gross, a.reversed, a.voided, a.meals, a.reversals,
+        a.issued, a.gross, a.reversed, a.voided, a.purchases, a.reversals,
         (SELECT COUNT(*)::int FROM guest_wallets WHERE created_at >= ${start} AND created_at <= ${end}) AS passes,
         l.total AS liability,
         l.paused AS paused_credit,
@@ -123,11 +123,11 @@ export async function GET(req: Request) {
 
     // fill empty days so the chart shows gaps honestly
     const map = new Map(series.map((s) => [s.k, s]));
-    const points: { label: string; value: number; meals: number }[] = [];
-    if (byMonth) series.forEach((s) => points.push({ label: s.k, value: n(s.net), meals: n(s.meals) }));
+    const points: { label: string; value: number; purchases: number }[] = [];
+    if (byMonth) series.forEach((s) => points.push({ label: s.k, value: n(s.net), purchases: n(s.purchases) }));
     else for (let d = new Date(from + 'T00:00:00Z'); d <= new Date(to + 'T00:00:00Z'); d = new Date(d.getTime() + 86400_000)) {
       const k = d.toISOString().slice(0, 10); const s = map.get(k);
-      points.push({ label: k, value: n(s?.net), meals: n(s?.meals) });
+      points.push({ label: k, value: n(s?.net), purchases: n(s?.purchases) });
     }
     const net = n(row?.gross) - n(row?.reversed);
     return NextResponse.json({
@@ -135,7 +135,7 @@ export async function GET(req: Request) {
       passesIssued: n(row?.passes),
       issued: n(row?.issued),
       consumed: net,
-      meals: n(row?.meals) - n(row?.reversals),
+      purchases: n(row?.purchases) - n(row?.reversals),
       reversed: n(row?.reversed),
       voided: n(row?.voided),
       unspentCredit: n(row?.liability),
@@ -146,8 +146,8 @@ export async function GET(req: Request) {
       receivablesCount: n(row?.receivables_count),
       invoiced: n(row?.invoiced),
       points, byMonth,
-      topRestaurants: topRestaurants.map((r) => ({ name: r.name, net: n(r.net), meals: n(r.meals) })),
-      topCompanies: topCompanies.map((r) => ({ name: r.name, net: n(r.net), meals: n(r.meals) }))
+      topRestaurants: topRestaurants.map((r) => ({ name: r.name, net: n(r.net), purchases: n(r.purchases) })),
+      topCompanies: topCompanies.map((r) => ({ name: r.name, net: n(r.net), purchases: n(r.purchases) }))
     });
   } catch (e) {
     console.error('overview query failed', e);

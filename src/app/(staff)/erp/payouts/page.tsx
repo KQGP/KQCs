@@ -44,7 +44,7 @@ export default function Payouts() {
   }
 
   const balCols: Col<R>[] = [
-    { header: t('Merchant', 'التاجر'), primary: true, cell: (r) => <span><b>{r.name}</b> {!r.active && <Badge tone="bad">{t('Disabled', 'معطل')}</Badge>}</span> },
+    { header: t('Partner', 'الشريك'), primary: true, cell: (r) => <span><b>{r.name}</b> {!r.active && <Badge tone="bad">{t('Disabled', 'معطل')}</Badge>}</span> },
     { header: t('Amount owed', 'المبلغ المستحق'), cell: (r) => <b className="text-lg tabular-nums">{money(r.payable)} <span className="text-xs font-medium text-ink/50">SAR</span></b> },
     { header: t('Last payments', 'آخر الدفعات'), hideOnMobile: true, cell: (r) => <span className="text-xs text-ink/70">{r.settlements.length ? r.settlements.map((s) => <span key={s.id} className="block"><span className="font-mono" dir="ltr">{payNo(s.number)}</span> · {new Date(s.at).toLocaleDateString(loc)} · <b>{money(s.amount)}</b></span>) : '—'}</span> },
     { header: '', actions: true, cell: (r) => <button className="btn btn-sm" disabled={Number(r.payable) <= 0} onClick={() => setPay({ r, amount: r.payable, note: '' })}><Banknote size={14} />{t('Record payout', 'تسجيل دفعة')}</button> }
@@ -52,7 +52,7 @@ export default function Payouts() {
   const histCols: Col<P>[] = [
     { header: t('Voucher', 'السند'), primary: true, cell: (p) => <Link className="font-mono font-bold text-brand hover:underline" dir="ltr" href={`/erp/payouts/${p.id}`}>{payNo(p.number)}</Link> },
     { header: t('Date', 'التاريخ'), cell: (p) => <span className="whitespace-nowrap">{new Date(p.at).toLocaleString(loc, { dateStyle: 'medium', timeStyle: 'short' })}</span> },
-    { header: t('Merchant', 'التاجر'), cell: (p) => <b>{p.restaurant}</b> },
+    { header: t('Partner', 'الشريك'), cell: (p) => <b>{p.restaurant}</b> },
     { header: t('Note', 'ملاحظة'), hideOnMobile: true, cell: (p) => <span className="text-ink/60">{p.note ?? '—'}</span> },
     { header: t('By', 'بواسطة'), hideOnMobile: true, cell: (p) => <span className="text-ink/60">{p.by ?? '—'}</span> },
     { header: t('Amount (SAR)', 'المبلغ (ريال)'), end: true, cell: (p) => <b className="tabular-nums">{money(p.amount)}</b> },
@@ -61,18 +61,18 @@ export default function Payouts() {
 
   return (
     <>
-      <PageHeader title={t('Merchant payouts', 'مستحقات التجار')} subtitle={t('What is owed to each partner merchant. Record a payout after you transfer the money, and print its voucher.', 'ما يستحقه كل تاجر شريك. سجّل الدفعة بعد التحويل واطبع السند.')} />
+      <PageHeader title={t('Partner payouts', 'مستحقات الشركاء')} subtitle={t('What is owed to each partner. Record a payout after you transfer the money, and print its voucher.', 'ما يستحقه كل شريك. سجّل الدفعة بعد التحويل واطبع السند.')} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <Stat label={t('Total owed to merchants', 'إجمالي المستحق للتجار')} value={rs ? money(rs.reduce((s, r) => s + Number(r.payable), 0)) : null} unit="SAR" tone="warn" />
+        <Stat label={t('Total owed to partners', 'إجمالي المستحق للشركاء')} value={rs ? money(rs.reduce((s, r) => s + Number(r.payable), 0)) : null} unit="SAR" tone="warn" />
         <Stat label={t('Paid in selected period', 'المدفوع في الفترة المحددة')} value={hist ? money(hist.total) : null} unit="SAR" tone="ok" />
       </div>
-      <section className="card !p-0"><h2 className="border-b border-ink/10 p-4 text-lg font-bold">{t('Balances', 'الأرصدة')}</h2><DataTable rows={rs ? rs.filter((r) => !r.archived) : null} cols={balCols} rowKey={(r) => r.id} empty={t('No merchants yet.', 'لا يوجد تجار بعد.')} /></section>
+      <section className="card !p-0"><h2 className="border-b border-ink/10 p-4 text-lg font-bold">{t('Balances', 'الأرصدة')}</h2><DataTable rows={rs ? rs.filter((r) => !r.archived) : null} cols={balCols} rowKey={(r) => r.id} empty={t('No partners yet.', 'لا يوجد شركاء بعد.')} /></section>
 
       <section className="card !p-0">
         <div className="space-y-3 border-b border-ink/10 p-4">
           <h2 className="text-lg font-bold">{t('Payment history', 'سجل الدفعات')}</h2>
           <DateRange from={range.from} to={range.to} onChange={(from, to) => setRange({ from, to })} />
-          <select className="input !w-auto" aria-label="Restaurant" value={restaurantId} onChange={(e) => setRestaurantId(e.target.value)}><option value="">{t('All merchants', 'كل التجار')}</option>{rs?.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
+          <select className="input !w-auto" aria-label="Partner" value={restaurantId} onChange={(e) => setRestaurantId(e.target.value)}><option value="">{t('All partners', 'كل الشركاء')}</option>{rs?.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
         </div>
         <DataTable rows={hist?.rows ?? null} cols={histCols} rowKey={(p) => p.id} empty={t('No payouts in this period.', 'لا توجد دفعات في هذه الفترة.')} />
       </section>

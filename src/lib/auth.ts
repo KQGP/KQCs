@@ -3,11 +3,14 @@ import { NextResponse } from 'next/server';
 import { waitUntil } from '@vercel/functions';
 import type { Prisma } from '@prisma/client';
 import { prisma } from './db';
-import { verifyStaffSession, verifyCashierSession, verifyTerminal } from './tokens';
+import { verifyStaffSession, verifyCashierSession, verifyTerminal, type PartnerSession } from './tokens';
 
 export type Role = 'ADMIN' | 'ACCOUNTANT' | 'STAFF';
 export type Session = { uid: string; name: string; role: Role };
 export type CashierMerchant = { id: string; name: string; active: boolean; sessionVersion: number; payableBalance: Prisma.Decimal };
+/** The signed-in partner. `userName` is set for extra users; `actor` is the name written on sales and undos. */
+export type SignedInPartner = CashierMerchant & { userName: string | null; actor: string };
+type CachedUser = { restaurantId: string; name: string; active: boolean; sessionVersion: number };
 
 type CacheEntry<T> = { value: T | null; exp: number };
 const STAFF_TTL_MS = 30_000;
@@ -15,9 +18,17 @@ const CASHIER_TTL_MS = 15_000;
 const g = globalThis as unknown as {
   __kqcsStaffCache?: Map<string, CacheEntry<Session>>;
   __kqcsCashierCache?: Map<string, CacheEntry<CashierMerchant>>;
+  __kqcsUserCache?: Map<string, CacheEntry<CachedUser>>;
 };
 const staffCache: Map<string, CacheEntry<Session>> = (g.__kqcsStaffCache ??= new Map<string, CacheEntry<Session>>());
 const cashierCache: Map<string, CacheEntry<CashierMerchant>> = (g.__kqcsCashierCache ??= new Map<string, CacheEntry<CashierMerchant>>());
+
+const userCache: Map<string, CacheEntry<CachedUser>> = (g.__kqcsUserCache ??= new Map<string, CacheEntry<CachedUser>>());
+
+/** Call after disabling, deleting or resetting a partner's extra user. */
+export function invalidatePartnerUserCache(id: string) {
+  userCache.delete(id);
+}
 
 /** Call after disabling/updating a staff account or changing its password so changes take effect immediately. */
 export function invalidateStaffCache(uid?: string) {
@@ -66,10 +77,10 @@ export async function guard(roles: Role[]): Promise<{ s: Session; res?: undefine
   return { s };
 }
 
-type MerchantGuard = { r: CashierMerchant; res?: undefined } | { res: NextResponse; r?: undefined };
+type MerchantGuard = { r: SignedInPartner; res?: undefined } | { res: NextResponse; r?: undefined };
 
 /** The merchant behind a signed session, unless disabled or signed out since (password reset bumps sessionVersion). */
-async function merchantGuard(c: { rid: string; sv: number } | null): Promise<MerchantGuard> {
+async function merchantGuard(c: PartnerSession | null): Promise<MerchantGuard> {
   const bad = (m: string) => ({ res: NextResponse.json({ error: m }, { status: 401 }) });
   if (!c) return bad('Not signed in');
   const cached = getCached<CashierMerchant>(cashierCache, c.rid);
@@ -84,7 +95,19 @@ async function merchantGuard(c: { rid: string; sv: number } | null): Promise<Mer
     setCached(cashierCache, c.rid, r, CASHIER_TTL_MS);
   }
   if (!r || !r.active || r.sessionVersion !== c.sv) return bad('Signed out. Please sign in again.');
-  return { r };
+  let userName: string | null = null;
+  if (c.user) {
+    const hit = getCached<CachedUser>(userCache, c.user.id);
+    let u: CachedUser | null;
+    if (hit.hit) u = hit.value;
+    else {
+      u = await prisma.partnerUser.findUnique({ where: { id: c.user.id }, select: { restaurantId: true, name: true, active: true, sessionVersion: true } });
+      setCached(userCache, c.user.id, u, CASHIER_TTL_MS);
+    }
+    if (!u || u.restaurantId !== r.id || !u.active || u.sessionVersion !== c.user.sv) return bad('Signed out. Please sign in again.');
+    userName = u.name;
+  }
+  return { r: { ...r, userName, actor: userName ? `${r.name} · ${userName}` : r.name } };
 }
 
 export async function cashierGuard(): Promise<MerchantGuard> {

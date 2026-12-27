@@ -40,7 +40,7 @@ export default function InvoiceDoc() {
   const cols: Col<L>[] = [
     { header: t('Date', 'التاريخ'), cell: (l) => <span className="whitespace-nowrap">{new Date(l.at).toLocaleDateString(loc)}</span> },
     { header: t('Guest', 'الضيف'), primary: true, cell: (l) => <span><b>{l.guest}</b> <span className="text-ink/50">· {l.room}</span></span> },
-    { header: t('Merchant', 'التاجر'), cell: (l) => l.restaurant },
+    { header: t('Partner', 'الشريك'), cell: (l) => l.restaurant },
     { header: t('Amount (SAR)', 'المبلغ (ريال)'), end: true, cell: (l) => <b className="tabular-nums">{money(l.amount)}</b> }
   ];
 
@@ -64,7 +64,7 @@ export default function InvoiceDoc() {
           <Meta label={t('Service period', 'فترة الخدمة')}><span dir="ltr">{inv.from} → {inv.to}</span></Meta>
           <Meta label={t('Issued', 'تاريخ الإصدار')}>{new Date(inv.createdAt).toLocaleDateString(loc)}</Meta>
         </div>
-        <p className="text-sm text-ink/70">{t('Guest purchases at partner merchants during the period:', 'مشتريات الضيوف لدى التجار الشركاء خلال الفترة:')}</p>
+        <p className="text-sm text-ink/70">{t('Guest purchases at partners during the period:', 'مشتريات الضيوف لدى الشركاء خلال الفترة:')}</p>
         <DataTable rows={inv.lines} cols={cols} rowKey={(l) => `${l.at}${l.guest}${l.amount}${l.restaurant}`} empty="—" />
         <div className="ms-auto w-full max-w-xs space-y-1 text-sm">
           <div className="flex justify-between"><span className="text-ink/60">{t('Subtotal', 'المجموع')}</span><span className="tabular-nums">{money(inv.subtotal)}</span></div>

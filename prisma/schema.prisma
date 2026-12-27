@@ -98,6 +98,7 @@ model Restaurant {
   sessionVersion Int           @default(0) @map("session_version")
   settlements    Settlement[]
   paymentRequests PaymentRequest[]
+  users          PartnerUser[]
   @@map("restaurants")
 }
 
@@ -228,9 +229,25 @@ model PaymentRequest {
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   expiresAt    DateTime   @map("expires_at") @db.Timestamptz(3)
   txId         String?    @map("tx_id") @db.Uuid
+  createdBy    String?    @map("created_by")
   deviceId     String?    @map("device_id") @db.Uuid
   paidAt       DateTime?  @map("paid_at") @db.Timestamptz(3)
   restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   @@index([createdAt])
   @@map("payment_requests")
+}
+
+/// An extra sign-in for a partner. The partner's own password (restaurants.pin_code) is the main sign-in.
+model PartnerUser {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  restaurantId   String     @map("restaurant_id") @db.Uuid
+  username       String
+  name           String
+  passwordHash   String     @map("password_hash")
+  active         Boolean    @default(true)
+  sessionVersion Int        @default(0) @map("session_version")
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  restaurant     Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  @@unique([restaurantId, username])
+  @@map("partner_users")
 }

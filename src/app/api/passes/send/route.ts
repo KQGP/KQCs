@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   try {
     const b = await req.json();
     const w = await prisma.guestWallet.findUnique({ where: { id: String(b.id) }, include: { company: true } });
-    if (!w) throw new Error('Pass not found');
+    if (!w) throw new Error('Coupon not found');
     const label = `${w.guestName} (${w.roomOrRef})`;
 
     if (b.channel === 'whatsapp') {

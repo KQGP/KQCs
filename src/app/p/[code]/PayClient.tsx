@@ -66,12 +66,12 @@ export default function PayClient({ code, amount, merchant, state, cards }: Prop
                 </fieldset>
               )}
               {selected && <button className="btn btn-lg mt-4 w-full" disabled={busy} onClick={pay}>{busy ? '…' : t(`Confirm payment of ${amount} SAR`, `تأكيد دفع ${amount} ريال`)}</button>}
-              {!selected && <p className="mt-4 text-sm font-semibold">{cards.every((c) => c.stopped) && cards.length ? t('Your cards are stopped. Contact the front desk.', 'بطاقاتك موقوفة. تواصل مع الاستقبال.') : cards.length ? t('None of your cards has enough balance for this payment.', 'لا توجد بطاقة برصيد كافٍ لهذا الدفع.') : t('No card is saved in this browser. Open your card link here once, then tap again.', 'لا توجد بطاقة محفوظة في هذا المتصفح. افتح رابط بطاقتك هنا مرة واحدة ثم المس الجهاز مجدداً.')}</p>}
+              {!selected && <p className="mt-4 text-sm font-semibold">{cards.every((c) => c.stopped) && cards.length ? t('Your coupons are stopped. Contact the front desk.', 'قسائمك موقوفة. تواصل مع الاستقبال.') : cards.length ? t('None of your coupons has enough balance for this payment.', 'لا توجد قسيمة برصيد كافٍ لهذا الدفع.') : t('No coupon is saved in this browser. Open your coupon link here once, then tap again.', 'لا توجد قسيمة محفوظة في هذا المتصفح. افتح رابط قسيمتك هنا مرة واحدة ثم المس الجهاز مجدداً.')}</p>}
             </>
           )}
           {error && <p role="alert" className="mt-3 rounded-lg bg-bad/10 px-3 py-2 text-sm font-medium text-bad">{error}</p>}
         </section>
-        <Link href="/cards" className="block text-center text-sm text-white underline">{t('My cards', 'بطاقاتي')}</Link>
+        <Link href="/cards" className="block text-center text-sm text-white underline">{t('My coupons', 'قسائمي')}</Link>
       </div>
     </main>
   );

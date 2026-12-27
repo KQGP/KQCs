@@ -78,7 +78,7 @@ export default function Ledger() {
     { header: t('Type', 'النوع'), cell: (r) => <span className="inline-flex flex-wrap items-center gap-1"><Badge tone={tone(r.type)}>{typeLabel(r.type)}</Badge>{r.status === 'DECLINED' && <Badge tone="bad">{t('Declined', 'مرفوض')}</Badge>}{r.reversed && <Badge tone="warn">{t('Cancelled', 'ملغاة')}</Badge>}</span> },
     { header: t('Guest', 'الضيف'), primary: true, cell: (r) => <span><b>{r.guest}</b> <span className="text-ink/50">· {r.room}</span></span> },
     { header: t('Company', 'الشركة'), hideOnMobile: true, cell: (r) => r.company },
-    { header: t('Merchant', 'التاجر'), cell: (r) => r.restaurant || '—' },
+    { header: t('Partner', 'الشريك'), cell: (r) => r.restaurant || '—' },
     { header: t('By', 'بواسطة'), hideOnMobile: true, cell: (r) => <span className="text-ink/60">{r.actor || '—'}</span> },
     { header: t('Amount (SAR)', 'المبلغ (ريال)'), end: true, cell: (r) => <b className={`tabular-nums ${r.status === 'DECLINED' || r.reversed ? 'text-ink/40 line-through' : ''}`}>{r.type === 'REVERSAL' ? '−' : ''}{money(r.amount)}</b> }
   ];
@@ -94,9 +94,9 @@ export default function Ledger() {
         <select className="input" aria-label="Status" value={f.status} onChange={(e) => set({ status: e.target.value })}>
           <option value="ALL">{t('Approved + declined', 'المقبولة والمرفوضة')}</option><option value="APPROVED">{t('Approved only', 'المقبولة فقط')}</option><option value="DECLINED">{t('Declined only', 'المرفوضة فقط')}</option>
         </select>
-        <select className="input" aria-label="Restaurant" value={f.restaurantId} onChange={(e) => set({ restaurantId: e.target.value })}><option value="">{t('All merchants', 'كل التجار')}</option>{rests.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
+        <select className="input" aria-label="Partner" value={f.restaurantId} onChange={(e) => set({ restaurantId: e.target.value })}><option value="">{t('All partners', 'كل الشركاء')}</option>{rests.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
         <select className="input" aria-label="Company" value={f.companyId} onChange={(e) => set({ companyId: e.target.value })}><option value="">{t('All companies', 'كل الشركات')}</option>{cos.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-        <div className="relative"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !ps-9" placeholder={t('Guest or room', 'الضيف أو الغرفة')} value={f.q} onChange={(e) => set({ q: e.target.value })} /></div>
+        <div className="relative"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !ps-9" placeholder={t('Guest or ID', 'الضيف أو الهوية')} value={f.q} onChange={(e) => set({ q: e.target.value })} /></div>
       </div>
       {err && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-bad/20 bg-bad/5 px-4 py-3 text-sm text-bad">

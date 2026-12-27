@@ -11,7 +11,7 @@ const UNDO_MINUTES = 10;
 const csvCell = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 type HistRow = {
-  meals: number;
+  purchases: number;
   amount: number | string;
   undone: number;
   declined: number;
@@ -25,6 +25,7 @@ type HistRow = {
     status: 'Paid' | 'Undone' | 'Declined';
     reason: string | null;
     undoneAt: string | null;
+    by: string | null;
   }[];
 };
 
@@ -41,7 +42,7 @@ export async function GET(req: Request) {
         ...(q ? { wallet: { OR: [{ guestName: { contains: q, mode: 'insensitive' } }, { roomOrRef: { contains: q, mode: 'insensitive' } }] } } : {})
       },
       select: {
-        createdAt: true, status: true, amount: true, declineReason: true,
+        createdAt: true, status: true, amount: true, declineReason: true, actor: true,
         wallet: { select: { guestName: true, roomOrRef: true } },
         reversedBy: { select: { id: true } }
       },
@@ -50,9 +51,9 @@ export async function GET(req: Request) {
     });
     const filtered = all.filter((x) => status === 'APPROVED' ? x.status === 'APPROVED' && !x.reversedBy : status === 'UNDONE' ? x.status === 'APPROVED' && !!x.reversedBy : status === 'DECLINED' ? x.status === 'DECLINED' : true);
     const label = (x: (typeof all)[number]) => (x.status === 'DECLINED' ? 'Declined' : x.reversedBy ? 'Undone' : 'Paid');
-    const head = ['date', 'guest', 'room_or_ref', 'status', 'amount_sar', 'note'];
-    const body = filtered.map((x) => [x.createdAt.toISOString(), x.wallet.guestName, x.wallet.roomOrRef, label(x), fmt(x.amount), hideBalance(x.declineReason ?? '')]);
-    return new NextResponse('\uFEFF' + [head, ...body].map((r) => r.map(csvCell).join(',')).join('\n'), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="meals-${from}_${to}.csv"` } });
+    const head = ['date', 'guest', 'id', 'status', 'amount_sar', 'note', 'by'];
+    const body = filtered.map((x) => [x.createdAt.toISOString(), x.wallet.guestName, x.wallet.roomOrRef, label(x), fmt(x.amount), hideBalance(x.declineReason ?? ''), x.actor ?? '']);
+    return new NextResponse('\uFEFF' + [head, ...body].map((r) => r.map(csvCell).join(',')).join('\n'), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="sales-${from}_${to}.csv"` } });
   }
 
   const baseConds: Prisma.Sql[] = [
@@ -83,7 +84,7 @@ export async function GET(req: Request) {
   const [res] = await prisma.$queryRaw<HistRow[]>(Prisma.sql`
     WITH totals AS (
       SELECT
-        (COUNT(*) FILTER (WHERE t.status = 'APPROVED' AND rv.id IS NULL))::int AS meals,
+        (COUNT(*) FILTER (WHERE t.status = 'APPROVED' AND rv.id IS NULL))::int AS purchases,
         COALESCE(SUM(t.amount) FILTER (WHERE t.status = 'APPROVED' AND rv.id IS NULL), 0) AS amount,
         (COUNT(*) FILTER (WHERE t.status = 'APPROVED' AND rv.id IS NOT NULL))::int AS undone,
         (COUNT(*) FILTER (WHERE t.status = 'DECLINED'))::int AS declined,
@@ -103,7 +104,8 @@ export async function GET(req: Request) {
           t.amount,
           CASE WHEN t.status = 'DECLINED' THEN 'Declined' WHEN rv.id IS NOT NULL THEN 'Undone' ELSE 'Paid' END AS status,
           t.decline_reason AS reason,
-          rv.created_at AS "undoneAt"
+          rv.created_at AS "undoneAt",
+          t.actor AS by
         FROM transactions t
         JOIN guest_wallets w ON w.id = t.wallet_id
         LEFT JOIN transactions rv ON rv.reverses_id = t.id
@@ -112,7 +114,7 @@ export async function GET(req: Request) {
         LIMIT ${PAGE} OFFSET ${offset}
       ) x
     )
-    SELECT totals.meals, totals.amount, totals.undone, totals.declined, totals.count, paged.rows
+    SELECT totals.purchases, totals.amount, totals.undone, totals.declined, totals.count, paged.rows
     FROM totals, paged
   `);
 
@@ -122,7 +124,7 @@ export async function GET(req: Request) {
   return NextResponse.json({
     payable: fmt(g.r.payableBalance),
     totals: {
-      meals: Number(res?.meals ?? 0),
+      purchases: Number(res?.purchases ?? 0),
       amount: fmt(res?.amount ?? 0),
       undone: Number(res?.undone ?? 0),
       declined: Number(res?.declined ?? 0)

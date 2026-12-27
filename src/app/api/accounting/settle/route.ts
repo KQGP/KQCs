@@ -12,7 +12,7 @@ export async function POST(req: Request) {
     if (!amt.gt(0) || amt.decimalPlaces() > 2) throw new Error('Enter a valid amount');
     const out = await prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ payable_balance: any; name: string }[]>`SELECT payable_balance, name FROM restaurants WHERE id = ${String(restaurantId)}::uuid FOR UPDATE`;
-      if (!rows[0]) throw new Error('Restaurant not found');
+      if (!rows[0]) throw new Error('Partner not found');
       const bal = D(rows[0].payable_balance);
       if (amt.gt(bal)) throw new Error(`That is more than the balance owed (${fmt(bal)} SAR)`);
       await tx.restaurant.update({ where: { id: String(restaurantId) }, data: { payableBalance: { decrement: amt } } });

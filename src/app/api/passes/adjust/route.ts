@@ -26,14 +26,14 @@ export async function POST(req: Request) {
     const result = await prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<Row[]>`SELECT current_balance, status::text AS status, expires_at, stop_reason, guest_name, room_or_ref FROM guest_wallets WHERE id = ${String(id)}::uuid FOR UPDATE`;
       const w = rows[0];
-      if (!w) throw new Error('Pass not found');
+      if (!w) throw new Error('Coupon not found');
       const bal = D(w.current_balance);
       const label = `${w.guest_name} (${w.room_or_ref})`;
       const now = new Date();
       if (action === 'TOPUP') {
         const amt = D(amount);
         if (!amt.gt(0) || amt.decimalPlaces() > 2) throw new Error('Enter a valid amount');
-        if (w.status !== 'ACTIVE' || w.expires_at.getTime() <= now.getTime()) throw new Error('Only an active pass can be topped up');
+        if (w.status !== 'ACTIVE' || w.expires_at.getTime() <= now.getTime()) throw new Error('Only an active coupon can be topped up');
         const after = bal.plus(amt);
         await tx.guestWallet.update({ where: { id }, data: { currentBalance: after, updatedAt: now } });
         await tx.transaction.create({ data: { idempotencyKey: `topup:${crypto.randomUUID()}`, walletId: id, type: 'ISSUANCE', amount: amt, balanceAfter: after, status: 'APPROVED', actor: g.s.name } });
@@ -42,24 +42,24 @@ export async function POST(req: Request) {
       if (action === 'EXTEND') {
         const days = Number(amount);
         if (!(days > 0 && days <= 365)) throw new Error('Enter between 1 and 365 days');
-        if (w.status === 'EXPIRED' || w.stop_reason === 'CANCELLED') throw new Error('This pass can no longer be extended');
+        if (w.status === 'EXPIRED' || w.stop_reason === 'CANCELLED') throw new Error('This coupon can no longer be extended');
         const base = Math.max(w.expires_at.getTime(), now.getTime());
         await tx.guestWallet.update({ where: { id }, data: { expiresAt: new Date(base + days * 86400_000), updatedAt: now } });
         return { act: 'pass.extend', label, details: { days } };
       }
       if (action === 'STOP') {
-        if (w.status !== 'ACTIVE') throw new Error('Only an active pass can be stopped');
+        if (w.status !== 'ACTIVE') throw new Error('Only an active coupon can be stopped');
         await tx.guestWallet.update({ where: { id }, data: { status: 'SUSPENDED', stopReason: 'MANUAL', updatedAt: now } });
         return { act: 'pass.stop', label, details: { balanceKept: bal.toFixed(2) } };
       }
       if (action === 'RESUME') {
-        if (w.status !== 'SUSPENDED' || w.stop_reason === 'CANCELLED') throw new Error('Only a stopped pass can be resumed');
-        if (w.expires_at.getTime() <= now.getTime()) throw new Error('This pass has expired. Extend it first.');
+        if (w.status !== 'SUSPENDED' || w.stop_reason === 'CANCELLED') throw new Error('Only a stopped coupon can be resumed');
+        if (w.expires_at.getTime() <= now.getTime()) throw new Error('This coupon has expired. Extend it first.');
         await tx.guestWallet.update({ where: { id }, data: { status: 'ACTIVE', stopReason: null, updatedAt: now } });
         return { act: 'pass.resume', label, details: undefined };
       }
       if (action === 'CANCEL') {
-        if (w.stop_reason === 'CANCELLED' || w.status === 'EXPIRED') throw new Error('This pass is already closed');
+        if (w.stop_reason === 'CANCELLED' || w.status === 'EXPIRED') throw new Error('This coupon is already closed');
         await tx.guestWallet.update({ where: { id }, data: { currentBalance: 0, status: 'SUSPENDED', stopReason: 'CANCELLED', updatedAt: now } });
         if (bal.gt(0)) await tx.transaction.create({ data: { idempotencyKey: `cancel:${crypto.randomUUID()}`, walletId: id, type: 'EXPIRY_VOID', amount: bal, balanceAfter: 0, status: 'APPROVED', actor: g.s.name } });
         return { act: 'pass.cancel', label, details: { voided: bal.toFixed(2) } };

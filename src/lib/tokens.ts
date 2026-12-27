@@ -19,10 +19,19 @@ export async function verifyPassToken(token: string) {
   return { sn: p.sn, v: typeof p.v === 'number' ? p.v : 1 };
 }
 
-export const signCashierSession = (rid: string, sv: number, remember = false) => sign({ rid, sv }, remember ? '30d' : '12h');
+/** `uid` / `uv` are set when a partner's extra user signed in, not the main sign-in. */
+export type PartnerUserRef = { id: string; sv: number };
+export type PartnerSession = { rid: string; sv: number; user?: PartnerUserRef };
+const userClaims = (u?: PartnerUserRef) => (u ? { uid: u.id, uv: u.sv } : {});
+const readSession = (rid: string, p: Record<string, unknown>): PartnerSession => ({
+  rid, sv: typeof p.sv === 'number' ? p.sv : 0,
+  user: typeof p.uid === 'string' ? { id: p.uid, sv: typeof p.uv === 'number' ? p.uv : 0 } : undefined
+});
+
+export const signCashierSession = (rid: string, sv: number, remember = false, user?: PartnerUserRef) => sign({ rid, sv, ...userClaims(user) }, remember ? '30d' : '12h');
 export async function verifyCashierSession(cookie?: string) {
   const p = await verify(cookie);
-  return p && typeof p.rid === 'string' ? { rid: p.rid, sv: typeof p.sv === 'number' ? p.sv : 0 } : null;
+  return p && typeof p.rid === 'string' ? readSession(p.rid, p) : null;
 }
 
 export const signStaffSession = (uid: string, role: string, remember = false) => sign({ uid, role }, remember ? '30d' : '12h');
@@ -32,8 +41,8 @@ export async function verifyStaffSession(cookie?: string) {
 }
 
 /** Cashier terminal (ESP32). A different claim name than the browser session, so one can't be used as the other. */
-export const signTerminal = (rid: string, sv: number) => sign({ trid: rid, sv }, '365d');
+export const signTerminal = (rid: string, sv: number, user?: PartnerUserRef) => sign({ trid: rid, sv, ...userClaims(user) }, '365d');
 export async function verifyTerminal(token?: string) {
   const p = await verify(token);
-  return p && typeof p.trid === 'string' ? { rid: p.trid, sv: typeof p.sv === 'number' ? p.sv : 0 } : null;
+  return p && typeof p.trid === 'string' ? readSession(p.trid, p) : null;
 }

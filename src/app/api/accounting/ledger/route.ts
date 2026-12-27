@@ -65,7 +65,7 @@ export async function GET(req: Request) {
       orderBy: { createdAt: 'desc' },
       take: 10000
     });
-    const head = ['date', 'type', 'status', 'amount_sar', 'guest', 'room_or_ref', 'company', 'restaurant', 'by', 'note', 'cancelled'];
+    const head = ['date', 'type', 'status', 'amount_sar', 'guest', 'id', 'company', 'partner', 'by', 'note', 'cancelled'];
     const body = raw.map((x) => [x.createdAt, x.type, x.status, fmt(x.amount), x.wallet.guestName, x.wallet.roomOrRef, x.wallet.company.name, x.restaurant?.name ?? '', x.actor ?? '', x.declineReason ?? '', x.reversedBy ? 'yes' : '']);
     return new NextResponse('\uFEFF' + [head, ...body].map((r) => r.map(csvCell).join(',')).join('\n'), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="ledger-${from}_${to}.csv"` } });
   }

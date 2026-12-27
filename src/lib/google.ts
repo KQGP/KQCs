@@ -39,7 +39,7 @@ export function dynamicFields(w: GuestWallet, companyName: string) {
       { id: 'valid', header: 'VALID UNTIL', body: when(w.expiresAt) }
     ],
     validTimeInterval: { end: { date: w.expiresAt.toISOString() } },
-    linksModuleData: { uris: [{ id: 'card', uri: `${appUrl()}/pass/${w.passToken}`, description: 'Open my card' }] }
+    linksModuleData: { uris: [{ id: 'card', uri: `${appUrl()}/pass/${w.passToken}`, description: 'Open my coupon' }] }
   };
 }
 

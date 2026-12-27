@@ -121,8 +121,8 @@ export default function Hotel() {
     let amount: string | undefined;
     if (action === 'TOPUP') { const v = await prompt({ title: t('Top up', 'شحن'), label: t('Amount (SAR)', 'المبلغ (ريال)'), inputMode: 'decimal' }); if (!v) return; amount = v; }
     if (action === 'EXTEND') { const v = await prompt({ title: t('Extend expiry', 'تمديد الانتهاء'), label: t('Extra days', 'أيام إضافية'), defaultValue: '1', inputMode: 'numeric' }); if (!v) return; amount = v; }
-    if (action === 'STOP' && !(await confirm({ title: t('Stop this card?', 'إيقاف هذه البطاقة؟'), message: t('Payments are declined until you resume it. The balance is kept.', 'سيتم رفض الدفع حتى تعيد تشغيلها. يبقى الرصيد كما هو.'), confirmText: t('Stop card', 'إيقاف البطاقة') }))) return;
-    if (action === 'CANCEL' && !(await confirm({ title: t('Cancel this card?', 'إلغاء هذه البطاقة؟'), message: t('The remaining balance is voided for good. To pause a card instead, use Stop.', 'يُبطل الرصيد المتبقي نهائياً. لإيقاف مؤقت استخدم "إيقاف".'), confirmText: t('Cancel card', 'إلغاء البطاقة'), danger: true }))) return;
+    if (action === 'STOP' && !(await confirm({ title: t('Stop this coupon?', 'إيقاف هذه القسيمة؟'), message: t('Payments are declined until you resume it. The balance is kept.', 'سيتم رفض الدفع حتى تعيد تشغيلها. يبقى الرصيد كما هو.'), confirmText: t('Stop coupon', 'إيقاف القسيمة') }))) return;
+    if (action === 'CANCEL' && !(await confirm({ title: t('Cancel this coupon?', 'إلغاء هذه القسيمة؟'), message: t('The remaining balance is voided for good. To pause a coupon instead, use Stop.', 'يُبطل الرصيد المتبقي نهائياً. لإيقاف مؤقت استخدم "إيقاف".'), confirmText: t('Cancel coupon', 'إلغاء القسيمة'), danger: true }))) return;
     if (action === 'REPLACE_QR' && !(await confirm({ title: t('Replace the QR code?', 'استبدال رمز QR؟'), message: t('A new QR is created and the old one stops working immediately. Share the new link with the guest.', 'سيُنشأ رمز جديد ويتوقف القديم فوراً. شارك الرابط الجديد مع الضيف.'), confirmText: t('Replace QR', 'استبدال الرمز') }))) return;
     setBusy(true);
     const r = await api('/api/passes/adjust', { body: { id, action, amount } });
@@ -133,8 +133,8 @@ export default function Hotel() {
   }
 
   const cols: Col<W>[] = [
-    { header: t('Guest', 'الضيف'), primary: true, cell: (w) => <span className="inline-flex items-center gap-2"><span className="font-semibold">{w.guestName}</span><span className="inline-flex items-center gap-0.5 rounded-full bg-ink/5 px-2 py-0.5 text-xs text-ink/60" title={t('Devices that have this card saved', 'الأجهزة التي حفظت هذه البطاقة')}><Smartphone size={11} />{w.phones}</span></span> },
-    { header: t('Room/ID', 'الغرفة'), cell: (w) => w.roomOrRef },
+    { header: t('Guest', 'الضيف'), primary: true, cell: (w) => <span className="inline-flex items-center gap-2"><span className="font-semibold">{w.guestName}</span><span className="inline-flex items-center gap-0.5 rounded-full bg-ink/5 px-2 py-0.5 text-xs text-ink/60" title={t('Devices that have this card saved', 'الأجهزة التي حفظت هذه القسيمة')}><Smartphone size={11} />{w.phones}</span></span> },
+    { header: t('ID', 'الهوية'), cell: (w) => w.roomOrRef },
     { header: t('Company', 'الشركة'), cell: (w) => w.company },
     { header: t('Balance', 'الرصيد'), cell: (w) => <span className="tabular-nums"><b>{w.balance}</b> <span className="text-ink/50">/ {w.initial}</span></span> },
     { header: t('Status', 'الحالة'), cell: (w) => { const [tone, label] = info(w.status, w.stopReason); return <Badge tone={tone}>{label}</Badge>; } },
@@ -150,15 +150,15 @@ export default function Hotel() {
 
   return (
     <>
-      <PageHeader title={t('Reception', 'الاستقبال')} subtitle={t('Issue cards and look after guests’ credit.', 'أصدر البطاقات وتابع أرصدة الضيوف.')} />
+      <PageHeader title={t('Reception', 'الاستقبال')} subtitle={t('Issue coupons and look after guests’ credit.', 'أصدر القسائم وتابع أرصدة الضيوف.')} />
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label={t('Active passes', 'بطاقات نشطة')} value={list ? list.totals.reduce((s, x) => s + x.passes, 0) : null} />
+        <Stat label={t('Active coupons', 'قسائم نشطة')} value={list ? list.totals.reduce((s, x) => s + x.passes, 0) : null} />
         <Stat label={t('Unspent credit', 'رصيد غير مستخدم')} value={list ? money(list.totals.reduce((s, x) => s + Number(x.balance), 0)) : null} unit="SAR" />
         <Stat label={t('Companies with credit', 'شركات لديها رصيد')} value={list ? list.totals.length : null} />
       </div>
 
       <form onSubmit={issue} className="card space-y-4">
-        <h2 className="text-lg font-bold">{t('Issue a card', 'إصدار بطاقة')}</h2>
+        <h2 className="text-lg font-bold">{t('Issue a coupon', 'إصدار قسيمة')}</h2>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label={t('Company', 'الشركة')}>
             <select className="input" required disabled={companies === null} value={f.companyId} onChange={(e) => setF({ ...f, companyId: e.target.value })}>
@@ -167,7 +167,7 @@ export default function Hotel() {
             </select>
           </Field>
           <Field label={t('Guest name', 'اسم الضيف')}><input className="input" required value={f.guestName} onChange={(e) => setF({ ...f, guestName: e.target.value })} /></Field>
-          <Field label={t('Room / ID', 'الغرفة / الهوية')}><input className="input" required value={f.roomOrRef} onChange={(e) => setF({ ...f, roomOrRef: e.target.value })} /></Field>
+          <Field label={t('ID', 'الهوية')}><input className="input" required value={f.roomOrRef} onChange={(e) => setF({ ...f, roomOrRef: e.target.value })} /></Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('WhatsApp number (optional)', 'رقم واتساب (اختياري)')}><input className="input" type="tel" inputMode="tel" dir="ltr" placeholder="05xxxxxxxx / +9665…" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
@@ -191,13 +191,13 @@ export default function Hotel() {
           </div>
         </div>
         {companies && !companies.length && <p className="text-sm text-warn">{t('An administrator must add companies first (Administration → Companies).', 'يجب أن يضيف المدير الشركات أولاً (الإدارة ← الشركات).')}</p>}
-        <div className="flex justify-end"><BusyButton busy={busy} disabled={!f.companyId}>{t('Issue pass', 'إصدار البطاقة')}</BusyButton></div>
+        <div className="flex justify-end"><BusyButton busy={busy} disabled={!f.companyId}>{t('Issue coupon', 'إصدار القسيمة')}</BusyButton></div>
       </form>
 
       <section className="card !p-0">
         <div className="flex flex-wrap items-center gap-2 border-b border-ink/10 p-4">
-          <h2 className="me-auto text-lg font-bold">{t('Pass records', 'سجل البطاقات')}</h2>
-          <div className="relative w-full sm:w-72"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !ps-9" placeholder={t('Search guest, room or company', 'ابحث بالضيف أو الغرفة أو الشركة')} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
+          <h2 className="me-auto text-lg font-bold">{t('Coupon records', 'سجل القسائم')}</h2>
+          <div className="relative w-full sm:w-72"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !ps-9" placeholder={t('Search guest, ID or company', 'ابحث بالضيف أو الهوية أو الشركة')} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
           <div className="flex flex-wrap gap-1.5">{([
             ['active', t('Active', 'النشطة')],
             ['paused', t('Paused', 'موقوفة')],
@@ -219,12 +219,12 @@ export default function Hotel() {
       </section>
 
       {issued && (
-        <Modal wide title={`${t('Pass ready', 'البطاقة جاهزة')} · ${issued.guest}`} onClose={() => setIssued(null)}>
+        <Modal wide title={`${t('Coupon ready', 'القسيمة جاهزة')} · ${issued.guest}`} onClose={() => setIssued(null)}>
           <div className="grid items-center gap-3 text-center md:grid-cols-2">
             <div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={issued.qr} alt="QR" className="mx-auto aspect-square w-[min(16rem,40vh)]" />
-            <p className="text-sm text-ink/70">{t('The guest scans this with their phone camera to open their card.', 'يمسح الضيف الرمز بكاميرا هاتفه لفتح بطاقته.')}</p>
+            <p className="text-sm text-ink/70">{t('The guest scans this with their phone camera to open their coupon.', 'يمسح الضيف الرمز بكاميرا هاتفه لفتح قسيمته.')}</p>
             </div>
             <SendPanel target={{ room: issued.room, id: issued.id, token: issued.token, url: issued.url, guest: issued.guest, balance: issued.balance, expiresAt: issued.expiresAt, phone: issued.phone, email: issued.email }} org={me?.org ?? ''} emailEnabled={!!me?.emailEnabled} onSaved={load} />
           </div>
@@ -245,17 +245,17 @@ export default function Hotel() {
               <div className="text-center">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={selQr} alt="QR" className="mx-auto aspect-square w-[min(13rem,30vh)] rounded-xl border border-ink/10" />
-                <p className="mx-auto mt-1 max-w-[13rem] text-xs text-ink/50">{t('Guest scans to open their card, or cashier scans for payment.', 'يمسحه الضيف لفتح بطاقته أو الكاشير للدفع.')}</p>
+                <p className="mx-auto mt-1 max-w-[13rem] text-xs text-ink/50">{t('Guest scans to open their coupon, or cashier scans for payment.', 'يمسحه الضيف لفتح قسيمته أو الكاشير للدفع.')}</p>
               </div>
               <div className="space-y-3">
                 {canAct && (
                   <div className="grid grid-cols-2 gap-1.5">
                     {sel.wallet.status === 'ACTIVE' && <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'TOPUP')}><Plus size={14} />{t('Top up', 'شحن')}</button>}
                     <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'EXTEND')}><CalendarPlus size={14} />{t('Extend', 'تمديد')}</button>
-                    {sel.wallet.status === 'ACTIVE' && <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'STOP')}><PauseCircle size={14} />{t('Stop card', 'إيقاف')}</button>}
-                    {sel.wallet.status === 'SUSPENDED' && <button disabled={busy} className="btn btn-sm" onClick={() => act(sel.wallet.id, 'RESUME')}><PlayCircle size={14} />{t('Resume card', 'استئناف')}</button>}
+                    {sel.wallet.status === 'ACTIVE' && <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'STOP')}><PauseCircle size={14} />{t('Stop coupon', 'إيقاف')}</button>}
+                    {sel.wallet.status === 'SUSPENDED' && <button disabled={busy} className="btn btn-sm" onClick={() => act(sel.wallet.id, 'RESUME')}><PlayCircle size={14} />{t('Resume coupon', 'استئناف')}</button>}
                     <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'REPLACE_QR')}><RefreshCw size={14} />{t('Replace QR', 'استبدال الرمز')}</button>
-                    {sel.wallet.status !== 'EXPIRED' && <button disabled={busy} className="btn-danger btn-sm" onClick={() => act(sel.wallet.id, 'CANCEL')}><XCircle size={14} />{t('Cancel card', 'إلغاء البطاقة')}</button>}
+                    {sel.wallet.status !== 'EXPIRED' && <button disabled={busy} className="btn-danger btn-sm" onClick={() => act(sel.wallet.id, 'CANCEL')}><XCircle size={14} />{t('Cancel coupon', 'إلغاء القسيمة')}</button>}
                   </div>
                 )}
               </div>
@@ -272,14 +272,14 @@ export default function Hotel() {
                     <div className="min-w-0">
                       <div className="font-semibold">{typeLabel(x.type)}{x.restaurant ? ` · ${x.restaurant}` : ''} {x.cancelled && <Badge tone="warn">{t('Cancelled', 'ملغاة')}</Badge>} {x.status === 'DECLINED' && <Badge tone="bad">{t('Declined', 'مرفوضة')}</Badge>}</div>
                       <div className="text-xs text-ink/50">{dt(x.at)}{x.actor ? ` · ${x.actor}` : ''}{x.reason ? ` · ${x.reason}` : ''}</div>
-                      {x.cancelled && <div className="mt-1 text-xs text-warn">{t('Cancelled by', 'أُلغيت بواسطة')} {x.cancelled.by ?? '—'} · {dt(x.cancelled.at)} · {x.cancelled.creditReturned ? t('credit returned to the guest', 'أُعيد الرصيد للضيف') : t('credit not returned (pass was no longer active)', 'لم يُعد الرصيد (البطاقة غير نشطة)')}</div>}
+                      {x.cancelled && <div className="mt-1 text-xs text-warn">{t('Cancelled by', 'أُلغيت بواسطة')} {x.cancelled.by ?? '—'} · {dt(x.cancelled.at)} · {x.cancelled.creditReturned ? t('credit returned to the guest', 'أُعيد الرصيد للضيف') : t('credit not returned (coupon was no longer active)', 'لم يُعد الرصيد (القسيمة غير نشطة)')}</div>}
                     </div>
                     <span className={`shrink-0 font-bold tabular-nums ${x.status === 'DECLINED' || x.cancelled ? 'text-ink/40 line-through' : x.type === 'ISSUANCE' ? 'text-ok' : ''}`}>{x.type === 'ISSUANCE' ? '+' : x.type === 'REDEMPTION' && x.status === 'APPROVED' ? '−' : ''}{x.amount}</span>
                   </li>
                 ))}
                 {!sel.transactions.length && <li className="p-4 text-center text-sm text-ink/50">{t('No activity yet.', 'لا يوجد نشاط.')}</li>}
               </ul>
-              <p className="mt-2 text-xs text-ink/50">{t('Charges made at a merchant can only be cancelled by that merchant’s cashier.', 'العمليات لدى التاجر لا يلغيها إلا كاشير التاجر.')}</p>
+              <p className="mt-2 text-xs text-ink/50">{t('Charges made at a partner can only be cancelled by that partner’s cashier.', 'العمليات لدى الشريك لا يلغيها إلا كاشير الشريك.')}</p>
             </div>
           </div>
         </Modal>

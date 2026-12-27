@@ -24,7 +24,7 @@ export default function Login() {
       <section className="hidden grid-cols-2 grid-rows-[1.6fr_1fr] gap-3 p-3 lg:grid">
         <div className="col-span-2 flex flex-col justify-between rounded-[2rem] bg-brand p-10 text-white">
           <div className="grid h-14 w-14 place-items-center rounded-2xl rounded-br-md bg-accent text-2xl font-bold text-ink">K</div>
-          <div><h1 className="whitespace-pre-line text-5xl font-bold leading-tight">{t('Credit, settled\nwithout paper.', 'رصيد يُسوّى\nبلا أوراق.')}</h1><p className="mt-4 max-w-md text-white/80">{t('Issue prepaid credit at the front desk, let guests spend it by QR at partner merchants, and settle every month from one ledger.', 'أصدر رصيداً مسبق الدفع من الاستقبال، ودع الضيوف ينفقونه بالرمز لدى التجار الشركاء، وسوِّ الحسابات شهرياً من سجل واحد.')}</p></div>
+          <div><h1 className="whitespace-pre-line text-5xl font-bold leading-tight">{t('Credit, settled\nwithout paper.', 'رصيد يُسوّى\nبلا أوراق.')}</h1><p className="mt-4 max-w-md text-white/80">{t('Issue prepaid credit at the front desk, let guests spend it by QR at partners, and settle every month from one ledger.', 'أصدر رصيداً مسبق الدفع من الاستقبال، ودع الضيوف ينفقونه بالرمز لدى الشركاء، وسوِّ الحسابات شهرياً من سجل واحد.')}</p></div>
         </div>
         <div aria-hidden="true" className="grid place-items-center rounded-[2rem] rounded-tr-[7rem] bg-accent text-ink"><QrCode size={88} strokeWidth={1.4} /></div>
         <div aria-hidden="true" className="grid place-items-center rounded-[2rem] rounded-bl-[7rem] bg-ink text-white"><Wallet size={88} strokeWidth={1.4} /></div>
@@ -38,7 +38,7 @@ export default function Login() {
             {err && <p role="alert" className="rounded-lg bg-bad/10 px-3 py-2 text-sm font-medium text-bad">{err}</p>}
             <button className="btn w-full !py-3" disabled={busy}>{busy ? '…' : t('Sign in', 'دخول')}</button>
           </form>
-          <p className="text-center text-sm text-ink/60">{t('Merchant cashier?', 'كاشير تاجر؟')} <a className="font-semibold text-brand underline" href="/cashier">{t('Sign in here', 'سجّل الدخول هنا')}</a></p>
+          <p className="text-center text-sm text-ink/60">{t('Partner cashier?', 'كاشير شريك؟')} <a className="font-semibold text-brand underline" href="/cashier">{t('Sign in here', 'سجّل الدخول هنا')}</a></p>
         </div>
       </section>
     </main>

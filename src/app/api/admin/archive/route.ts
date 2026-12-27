@@ -11,7 +11,7 @@ async function settledCheck(kind: 'company' | 'merchant', id: string): Promise<{
   const reasons: Reason[] = [];
   if (kind === 'merchant') {
     const m = await prisma.restaurant.findUnique({ where: { id } });
-    if (!m) throw new Error('Merchant not found');
+    if (!m) throw new Error('Partner not found');
     if (D(m.payableBalance).abs().gt('0.004')) reasons.push({ code: 'OWED', value: fmt(m.payableBalance) });
     return { name: m.name, reasons };
   }

@@ -53,7 +53,7 @@ export default function PassCard({ token, qrValue, org, guest, company, room, wa
             <div className="truncate text-xs text-white/70">{company}</div>
             <div className="truncate font-bold">{guest}</div>
             <div className="text-3xl font-bold tabular-nums" aria-label={`${t('Balance', 'الرصيد')} ${s.balance} SAR`}>{s.balance}<span className="ms-2 text-lg font-medium text-white/70">SAR</span></div>
-            <div className="text-xs text-white/80">{dead ? (s.status === 'SUSPENDED' ? (s.stopReason === 'CANCELLED' ? t('This pass was cancelled', 'تم إلغاء هذه البطاقة') : t('This pass is stopped for now. Please contact reception.', 'هذه البطاقة موقوفة حالياً. يرجى مراجعة الاستقبال.')) : t('This pass has expired', 'انتهت صلاحية هذه البطاقة')) : `${t('Expires in', 'تنتهي خلال')} ${countdown(s.expiresAt, t)}`}</div>
+            <div className="text-xs text-white/80">{dead ? (s.status === 'SUSPENDED' ? (s.stopReason === 'CANCELLED' ? t('This coupon was cancelled', 'تم إلغاء هذه القسيمة') : t('This coupon is stopped for now. Please contact reception.', 'هذه القسيمة موقوفة حالياً. يرجى مراجعة الاستقبال.')) : t('This coupon has expired', 'انتهت صلاحية هذه القسيمة')) : `${t('Expires in', 'تنتهي خلال')} ${countdown(s.expiresAt, t)}`}</div>
           </div>
           <div className="flex min-h-0 flex-1 flex-col items-center p-2 text-center">
             <div className={`relative min-h-0 w-full flex-1 ${dead ? 'opacity-25' : ''}`}>{qr && /* eslint-disable-next-line @next/next/no-img-element */ <img src={qr} alt="QR code" className="absolute inset-0 h-full w-full object-contain" />}</div>
@@ -63,16 +63,16 @@ export default function PassCard({ token, qrValue, org, guest, company, room, wa
 
             <div className="flex gap-2">
               {walletEnabled && !dead && <a href={`/api/passes/${token}/google`} className="btn flex-1 !bg-white !text-ink">{t('Add to Google Wallet', 'أضف إلى Google Wallet')}</a>}
-              {qr && <a href={qr} download="kqcs-card.png" className="btn-ghost flex-1"><Download size={14} />{t('Save QR image', 'حفظ صورة الرمز')}</a>}
+              {qr && <a href={qr} download="kqcs-coupon.png" className="btn-ghost flex-1"><Download size={14} />{t('Save QR image', 'حفظ صورة الرمز')}</a>}
             </div>
 
-        {phones > 0 && <p className="px-4 text-center text-xs text-white/70">{t('Devices that have this card saved', 'الأجهزة التي حفظت هذه البطاقة')}: <b>{phones}</b></p>}
-        {myCards > 0 && <a href="/cards" className="block rounded-2xl bg-white/10 px-4 py-2.5 text-sm font-medium text-white">{t('All my cards on this phone', 'كل بطاقاتي على هذا الهاتف')} ({myCards})</a>}
+        {phones > 0 && <p className="px-4 text-center text-xs text-white/70">{t('Devices that have this card saved', 'الأجهزة التي حفظت هذه القسيمة')}: <b>{phones}</b></p>}
+        {myCards > 0 && <a href="/cards" className="block rounded-2xl bg-white/10 px-4 py-2.5 text-sm font-medium text-white">{t('All my coupons on this phone', 'كل قسائمي على هذا الهاتف')} ({myCards})</a>}
 
         <details className="rounded-2xl bg-white/10 px-4 py-2.5 text-sm text-white">
-          <summary className="cursor-pointer font-medium">{t('Your card', 'بطاقتك')}</summary>
+          <summary className="cursor-pointer font-medium">{t('Your coupon', 'قسيمتك')}</summary>
           <dl className="mt-2 space-y-1.5">
-            {([[t('Guest', 'الضيف'), guest], [t('Company', 'الشركة'), company], [t('Room / ID', 'الغرفة / الهوية'), room], [t('Valid until', 'صالحة حتى'), new Date(s.expiresAt).toLocaleString(lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' })]] as [string, string][]).map(([k, v]) => (
+            {([[t('Guest', 'الضيف'), guest], [t('Company', 'الشركة'), company], [t('ID', 'الهوية'), room], [t('Valid until', 'صالحة حتى'), new Date(s.expiresAt).toLocaleString(lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' })]] as [string, string][]).map(([k, v]) => (
               <div key={k} className="flex justify-between gap-3"><dt className="text-white/60">{k}</dt><dd className="text-end font-medium">{v}</dd></div>
             ))}
           </dl>

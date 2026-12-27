@@ -101,14 +101,14 @@ const ok = (name: string, cond: boolean, extra = '') => { if (!cond) failed++; c
   ok('guest refresh is public', open(await call('/api/passes/abc/state')));
   ok('reception list needs sign-in', (await call('/api/passes/list')).status === 401);
   ok('send API needs sign-in', (await call('/api/passes/send')).status === 401);
-  ok('hotel page redirects to login', (await call('/hotel')).headers.get('location')?.includes('/login') === true);
+  ok('hotel page redirects to login', (await call('/reception')).headers.get('location')?.includes('/login') === true);
   const staff = await signStaffSession('u1', 'STAFF'), acct = await signStaffSession('u2', 'ACCOUNTANT'), admin = await signStaffSession('u3', 'ADMIN');
-  ok('reception can open /hotel', open(await call('/hotel', staff)));
+  ok('reception can open /reception', open(await call('/reception', staff)));
   ok('reception cannot open /erp', !open(await call('/erp', staff)));
   ok('reception cannot open /api/admin', (await call('/api/admin/staff', staff)).status === 403);
   ok('accountant can open the ledger', open(await call('/erp/ledger', acct)));
-  ok('accountant cannot open /hotel', !open(await call('/hotel', acct)));
-  ok('admin can open everything', open(await call('/api/admin/staff', admin)) && open(await call('/erp/invoices', admin)) && open(await call('/hotel', admin)));
+  ok('accountant cannot open /reception', !open(await call('/reception', acct)));
+  ok('admin can open everything', open(await call('/api/admin/staff', admin)) && open(await call('/erp/invoices', admin)) && open(await call('/reception', admin)));
 
   // ---- display picture + branding ----
   const { packMono, qrLayout } = await import('../src/lib/cardframe');

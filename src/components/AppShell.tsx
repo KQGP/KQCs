@@ -14,8 +14,8 @@ type Item = { href: string; label: string; Icon: LucideIcon };
 
 /** Each section has its own colour (RGB); it drives `brand` for everything on that page. */
 const HUES: Record<string, string> = {
-  '/hotel': '91 61 245', '/erp': '29 90 216', '/erp/ledger': '15 118 110', '/erp/statements': '126 46 190', '/erp/invoices': '190 24 93', '/erp/payouts': '21 128 61',
-  '/admin/restaurants': '194 65 12', '/admin/companies': '3 105 161', '/admin/staff': '162 28 175', '/admin/audit': '71 85 105'
+  '/reception': '91 61 245', '/erp': '29 90 216', '/erp/ledger': '15 118 110', '/erp/statements': '126 46 190', '/erp/invoices': '190 24 93', '/erp/payouts': '21 128 61',
+  '/admin/partners': '194 65 12', '/admin/companies': '3 105 161', '/admin/staff': '162 28 175', '/admin/audit': '71 85 105'
 };
 
 const MeCtx = createContext<Me | null>(null);
@@ -31,14 +31,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => setOpen(false), [path]);
 
   const groups: { label: string; roles: Role[]; items: Item[] }[] = [
-    { label: t('Front desk', 'المكتب الأمامي'), roles: ['ADMIN', 'STAFF'], items: [{ href: '/hotel', label: t('Reception', 'الاستقبال'), Icon: BedDouble }] },
+    { label: t('Front desk', 'المكتب الأمامي'), roles: ['ADMIN', 'STAFF'], items: [{ href: '/reception', label: t('Reception', 'الاستقبال'), Icon: BedDouble }] },
     { label: t('Accounting', 'المحاسبة'), roles: ['ADMIN', 'ACCOUNTANT'], items: [
       { href: '/erp', label: t('Overview', 'نظرة عامة'), Icon: LayoutDashboard }, { href: '/erp/ledger', label: t('Ledger', 'دفتر العمليات'), Icon: BookOpen },
       { href: '/erp/statements', label: t('Statements', 'كشوف الحساب'), Icon: FileText }, { href: '/erp/invoices', label: t('Invoices', 'الفواتير'), Icon: Receipt },
-      { href: '/erp/payouts', label: t('Merchant payouts', 'مستحقات التجار'), Icon: Banknote }
+      { href: '/erp/payouts', label: t('Partner payouts', 'مستحقات الشركاء'), Icon: Banknote }
     ] },
     { label: t('Administration', 'الإدارة'), roles: ['ADMIN'], items: [
-      { href: '/admin/restaurants', label: t('Merchants', 'التجار'), Icon: Store }, { href: '/admin/companies', label: t('Companies', 'الشركات'), Icon: Building2 },
+      { href: '/admin/partners', label: t('Partners', 'الشركاء'), Icon: Store }, { href: '/admin/companies', label: t('Companies', 'الشركات'), Icon: Building2 },
       { href: '/admin/staff', label: t('Staff accounts', 'حسابات الموظفين'), Icon: Users }, { href: '/admin/audit', label: t('Audit log', 'سجل العمليات'), Icon: ScrollText }
     ] }
   ];

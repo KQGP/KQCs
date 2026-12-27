@@ -25,12 +25,12 @@ export default function SendPanel({ target, org, emailEnabled, onSaved }: { targ
   // Load the QR image up front so "Share image" can run straight from the tap (browsers require that).
   useEffect(() => {
     let live = true; setFile(null);
-    fetch(qrPath).then((r) => (r.ok ? r.blob() : null)).then((b) => { if (live && b) setFile(new File([b], 'kqcs-card-qr.png', { type: 'image/png' })); }).catch(() => {});
+    fetch(qrPath).then((r) => (r.ok ? r.blob() : null)).then((b) => { if (live && b) setFile(new File([b], 'kqcs-coupon-qr.png', { type: 'image/png' })); }).catch(() => {});
     return () => { live = false; };
   }, [qrPath]);
 
   const when = (loc: string) => new Date(target.expiresAt).toLocaleString(loc, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' });
-  const message = `${org}\nHello ${target.guest}, your card is ready.\nمرحباً ${target.guest}، بطاقتك جاهزة.\n\nBalance / الرصيد: ${target.balance} SAR\nValid until / صالحة حتى: ${when('en-GB')}\n\n${target.url}`;
+  const message = `${org}\nHello ${target.guest}, your coupon is ready.\nمرحباً ${target.guest}، قسيمتك جاهزة.\n\nBalance / الرصيد: ${target.balance} SAR\nValid until / صالحة حتى: ${when('en-GB')}\n\n${target.url}`;
 
   const p = phone.trim() ? normalizePhone(phone) : null;
   const e = cleanEmail(email);
@@ -90,7 +90,7 @@ export default function SendPanel({ target, org, emailEnabled, onSaved }: { targ
         <BusyButton busy={busy} onClick={send}><Send size={16} />{t('Send', 'إرسال')}</BusyButton>
         {dev.status === 'ready' && <button type="button" className="btn-ghost" onClick={showOnDisplay}><Monitor size={16} />{t('Show on display', 'عرض على الشاشة')}</button>}
         {canShare && <button type="button" className="btn-ghost" onClick={share}><Share2 size={16} />{t('Share image', 'مشاركة الصورة')}</button>}
-        <a className="btn-ghost" href={qrPath} download="kqcs-card-qr.png"><Download size={16} />{t('QR image', 'صورة الرمز')}</a>
+        <a className="btn-ghost" href={qrPath} download="kqcs-coupon-qr.png"><Download size={16} />{t('QR image', 'صورة الرمز')}</a>
         <button type="button" className="btn-ghost" onClick={() => { navigator.clipboard.writeText(target.url); toast(t('Link copied', 'تم نسخ الرابط')); }}><Copy size={16} />{t('Link', 'الرابط')}</button>
       </div>
       <p className="text-xs text-ink/50">{t('WhatsApp opens with the message and link ready; the link shows the QR picture. Press send inside WhatsApp. Email is sent automatically with the QR attached.', 'يفتح واتساب والرسالة والرابط جاهزان، ويعرض الرابط صورة الرمز. اضغط إرسال داخل واتساب. يُرسل البريد تلقائياً مع صورة الرمز.')}</p>

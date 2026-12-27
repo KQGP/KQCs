@@ -86,7 +86,7 @@ export async function GET(req: Request) {
         FROM restaurants r
         WHERE r.id = ${id}::uuid
       `);
-      if (!r) throw new Error('Restaurant not found');
+      if (!r) throw new Error('Partner not found');
       const payouts = Array.isArray(r.payouts) ? r.payouts : [];
       entity = { name: r.name, sub: r.code ? `ID ${r.code}` : '' };
       extras = {
@@ -100,11 +100,11 @@ export async function GET(req: Request) {
     const lines = await statementLines(kind, id, start, end);
     const total = fmt(sumLines(lines));
     if (u.get('format') === 'csv') {
-      const head = ['date', 'type', 'guest', 'room_or_ref', 'restaurant', 'amount_sar'];
+      const head = ['date', 'type', 'guest', 'id', 'partner', 'amount_sar'];
       const body = lines.map((l) => [l.at.toISOString(), l.kind, l.guest, l.room, l.restaurant, l.amount]);
       return new NextResponse('\uFEFF' + [head, ...body, ['', '', '', '', 'TOTAL', total]].map((r) => r.map(csvCell).join(',')).join('\n'), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="statement-${entity.name.replace(/[^\w-]+/g, '_')}-${from}_${to}.csv"` } });
     }
-    return NextResponse.json({ kind, entity, from, to, issuer, lines: lines.map((l) => ({ ...l, at: l.at.toISOString() })), total, meals: lines.filter((l) => l.kind === 'Purchase').length, extras });
+    return NextResponse.json({ kind, entity, from, to, issuer, lines: lines.map((l) => ({ ...l, at: l.at.toISOString() })), total, purchases: lines.filter((l) => l.kind === 'Purchase').length, extras });
   } catch (e: any) {
     return NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
   }

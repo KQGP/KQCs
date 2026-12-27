@@ -18,7 +18,7 @@ export default function Invoices() {
   const [tab, setTab] = useState<'ALL' | I['status']>('ALL');
   const [cos, setCos] = useState<{ id: string; name: string }[]>(() => getCached('/api/companies?lite=1') ?? []);
   const [form, setForm] = useState<{ companyId: string; from: string; to: string; vat: string; note: string } | null>(null);
-  const [preview, setPreview] = useState<{ loading: boolean; total: number; meals: number; lines: number } | null>(null);
+  const [preview, setPreview] = useState<{ loading: boolean; total: number; purchases: number; lines: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => { const r = await api('/api/accounting/invoices'); if (r.ok) setRows(r.data); }, []);
   useEffect(() => { load(); api('/api/companies?lite=1').then((r) => r.ok && setCos(r.data)); }, [load]);
@@ -28,17 +28,17 @@ export default function Invoices() {
   useEffect(() => {
     if (!form?.companyId || !form.from || !form.to || form.from > form.to) { setPreview(null); return; }
     const url = `/api/accounting/statement?kind=company&id=${form.companyId}&from=${form.from}&to=${form.to}`;
-    const cached = getCached<{ total: string; meals: number; lines: unknown[] }>(url);
+    const cached = getCached<{ total: string; purchases: number; lines: unknown[] }>(url);
     if (cached) {
-      setPreview({ loading: false, total: Number(cached.total), meals: cached.meals, lines: cached.lines.length });
+      setPreview({ loading: false, total: Number(cached.total), purchases: cached.purchases, lines: cached.lines.length });
       return;
     }
     const ac = new AbortController();
-    setPreview({ loading: true, total: 0, meals: 0, lines: 0 });
-    api<{ total: string; meals: number; lines: unknown[] }>(url, { signal: ac.signal })
+    setPreview({ loading: true, total: 0, purchases: 0, lines: 0 });
+    api<{ total: string; purchases: number; lines: unknown[] }>(url, { signal: ac.signal })
       .then((r) => {
         if (ac.signal.aborted) return;
-        if (r.ok) setPreview({ loading: false, total: Number(r.data.total), meals: r.data.meals, lines: r.data.lines.length });
+        if (r.ok) setPreview({ loading: false, total: Number(r.data.total), purchases: r.data.purchases, lines: r.data.lines.length });
         else setPreview(null);
       })
       .catch(() => { if (!ac.signal.aborted) setPreview(null); });
@@ -121,7 +121,7 @@ export default function Invoices() {
                     const vatAmt = Math.round(preview.total * vatPct) / 100;
                     const grand = preview.total + vatAmt;
                     return (<>
-                      <div className="flex justify-between text-ink/70"><span>{t('Purchases', 'المشتريات')}</span><span className="tabular-nums">{preview.meals}</span></div>
+                      <div className="flex justify-between text-ink/70"><span>{t('Purchases', 'المشتريات')}</span><span className="tabular-nums">{preview.purchases}</span></div>
                       <div className="flex justify-between"><span>{t('Subtotal', 'المجموع')}</span><span className="tabular-nums">{money(preview.total)} SAR</span></div>
                       <div className="flex justify-between text-ink/70"><span>{t('VAT', 'الضريبة')} {vatPct}%</span><span className="tabular-nums">{money(vatAmt)} SAR</span></div>
                       <div className="flex justify-between border-t border-ink/10 pt-1 font-bold"><span>{t('Total', 'الإجمالي')}</span><span className="tabular-nums">{money(grand)} SAR</span></div>

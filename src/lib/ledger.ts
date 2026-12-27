@@ -23,13 +23,13 @@ function extractToken(raw: string): string {
   return m ? decodeURIComponent(m[1]) : s;
 }
 
-export async function redeem(p: { token: string; amount: string; idempotencyKey: string; restaurantId: string }): Promise<RedeemResult> {
+export async function redeem(p: { token: string; amount: string; idempotencyKey: string; restaurantId: string; actor: string }): Promise<RedeemResult> {
   const token = extractToken(p.token);
   const amt = (() => { try { return D(p.amount); } catch { return D(0); } })();
   if (!amt.gt(0) || amt.decimalPlaces() > 2) return { status: 'DECLINED', amount: p.amount, balanceAfter: null, reason: 'Invalid amount' };
   const scan = readScanCode(token); // the short code on the customer's card page
   const parsed = scan ? null : await verifyPassToken(token); // a card link, or an older QR
-  if (!scan && !parsed) return { status: 'DECLINED', amount: fmt(amt), balanceAfter: null, reason: 'Invalid pass (bad signature)' };
+  if (!scan && !parsed) return { status: 'DECLINED', amount: fmt(amt), balanceAfter: null, reason: 'Invalid coupon (bad signature)' };
 
   const res = await prisma.$transaction(async (tx): Promise<RedeemResult> => {
     // Row lock: concurrent scans of the same pass queue up here.
@@ -38,14 +38,14 @@ export async function redeem(p: { token: string; amount: string; idempotencyKey:
       SELECT id, guest_name, current_balance, status::text AS status, expires_at, qr_version, stop_reason
       FROM guest_wallets WHERE ${match} FOR UPDATE`);
     const w = rows[0];
-    if (!w) return { status: 'DECLINED', amount: fmt(amt), balanceAfter: null, reason: 'Pass not found' };
+    if (!w) return { status: 'DECLINED', amount: fmt(amt), balanceAfter: null, reason: 'Coupon not found' };
     if (scan ? !scan.matches(w.qr_version) : w.qr_version !== parsed!.v) return { status: 'DECLINED', amount: fmt(amt), balanceAfter: null, guestName: w.guest_name, reason: 'This QR code was replaced. Ask the guest for the new one.' };
 
     // Idempotency check happens AFTER the lock so duplicate concurrent requests see the first one's row.
     const dup = await tx.transaction.findUnique({ where: { idempotencyKey: p.idempotencyKey } });
     if (dup) return { status: dup.status, amount: fmt(dup.amount), balanceAfter: fmt(dup.balanceAfter), guestName: w.guest_name, reason: dup.declineReason ?? undefined, replay: true, txId: dup.status === 'APPROVED' ? dup.id : undefined };
 
-    return applyCharge(tx, w, amt, p.idempotencyKey, p.restaurantId);
+    return applyCharge(tx, w, amt, p.idempotencyKey, p.restaurantId, p.actor);
   }, TX);
 
   if (res.status === 'APPROVED' && !res.replay && res.walletId) {
@@ -56,22 +56,22 @@ export async function redeem(p: { token: string; amount: string; idempotencyKey:
 }
 
 /** The one place money leaves a card. The caller must already hold the row lock on the wallet. */
-async function applyCharge(tx: Prisma.TransactionClient, w: LockedRow, amt: Prisma.Decimal, idempotencyKey: string, restaurantId: string): Promise<RedeemResult> {
+async function applyCharge(tx: Prisma.TransactionClient, w: LockedRow, amt: Prisma.Decimal, idempotencyKey: string, restaurantId: string, actor: string | null): Promise<RedeemResult> {
   const bal = D(w.current_balance);
   let reason: string | null = null;
-  if (w.status === 'SUSPENDED') reason = w.stop_reason === 'CANCELLED' ? 'Pass cancelled' : 'Pass stopped. Contact the front desk.';
-  else if (w.status === 'EXPIRED' || w.expires_at.getTime() <= Date.now()) reason = 'Pass Expired';
+  if (w.status === 'SUSPENDED') reason = w.stop_reason === 'CANCELLED' ? 'Coupon cancelled' : 'Coupon stopped. Contact the front desk.';
+  else if (w.status === 'EXPIRED' || w.expires_at.getTime() <= Date.now()) reason = 'Coupon Expired';
   else if (bal.lt(amt)) reason = `Insufficient Balance: Only ${fmt(bal)} SAR left`;
 
   if (reason) {
-    await tx.transaction.create({ data: { idempotencyKey, walletId: w.id, restaurantId, type: 'REDEMPTION', amount: amt, balanceAfter: bal, status: 'DECLINED', declineReason: reason } });
+    await tx.transaction.create({ data: { idempotencyKey, walletId: w.id, restaurantId, type: 'REDEMPTION', amount: amt, balanceAfter: bal, status: 'DECLINED', declineReason: reason, actor } });
     return { status: 'DECLINED', amount: fmt(amt), balanceAfter: fmt(bal), guestName: w.guest_name, reason };
   }
 
   const after = bal.minus(amt);
   await tx.guestWallet.update({ where: { id: w.id }, data: { currentBalance: after, updatedAt: new Date() } });
   await tx.restaurant.update({ where: { id: restaurantId }, data: { payableBalance: { increment: amt } } });
-  const t = await tx.transaction.create({ data: { idempotencyKey, walletId: w.id, restaurantId, type: 'REDEMPTION', amount: amt, balanceAfter: after, status: 'APPROVED' } });
+  const t = await tx.transaction.create({ data: { idempotencyKey, walletId: w.id, restaurantId, type: 'REDEMPTION', amount: amt, balanceAfter: after, status: 'APPROVED', actor } });
   return { status: 'APPROVED', amount: fmt(amt), balanceAfter: fmt(after), guestName: w.guest_name, txId: t.id, walletId: w.id };
 }
 
@@ -82,8 +82,8 @@ async function applyCharge(tx: Prisma.TransactionClient, w: LockedRow, amt: Pris
 export async function payRequest(p: { code: string; walletId: string; deviceId: string }): Promise<RedeemResult> {
   let restaurantId = '';
   const res = await prisma.$transaction(async (tx): Promise<RedeemResult> => {
-    const reqs = await tx.$queryRaw<{ id: string; restaurant_id: string; amount: Prisma.Decimal; status: string; expires_at: Date; tx_id: string | null; device_id: string | null }[]>`
-      SELECT id, restaurant_id, amount, status, expires_at, tx_id, device_id FROM payment_requests WHERE code = ${p.code} FOR UPDATE`;
+    const reqs = await tx.$queryRaw<{ id: string; restaurant_id: string; amount: Prisma.Decimal; status: string; expires_at: Date; tx_id: string | null; device_id: string | null; created_by: string | null }[]>`
+      SELECT id, restaurant_id, amount, status, expires_at, tx_id, device_id, created_by FROM payment_requests WHERE code = ${p.code} FOR UPDATE`;
     const r = reqs[0];
     const no = (reason: string): RedeemResult => ({ status: 'DECLINED', amount: r ? fmt(r.amount) : '0.00', balanceAfter: null, reason });
     if (!r) return no('This payment link is not valid');
@@ -93,7 +93,7 @@ export async function payRequest(p: { code: string; walletId: string; deviceId: 
     }
     if (r.status !== 'PENDING' || r.expires_at.getTime() <= Date.now()) return no('This payment link has expired. Ask the cashier for a new one.');
     const merchant = await tx.restaurant.findUnique({ where: { id: r.restaurant_id }, select: { active: true } });
-    if (!merchant?.active) return no('This merchant cannot take payments right now');
+    if (!merchant?.active) return no('This partner cannot take payments right now');
 
     const wallets = await tx.$queryRaw<LockedRow[]>`
       SELECT id, guest_name, current_balance, status::text AS status, expires_at, qr_version, stop_reason
@@ -104,7 +104,7 @@ export async function payRequest(p: { code: string; walletId: string; deviceId: 
 
     restaurantId = r.restaurant_id;
     // A declined attempt leaves the request open, so the customer can pick another card.
-    const out = await applyCharge(tx, w, D(r.amount), `pr:${r.id}:${crypto.randomUUID()}`, r.restaurant_id);
+    const out = await applyCharge(tx, w, D(r.amount), `pr:${r.id}:${crypto.randomUUID()}`, r.restaurant_id, r.created_by);
     if (out.status === 'APPROVED') await tx.paymentRequest.update({ where: { id: r.id }, data: { status: 'PAID', txId: out.txId, deviceId: p.deviceId, paidAt: new Date() } });
     return out;
   }, TX);
@@ -130,7 +130,7 @@ export async function reverseTransaction(p: { txId: string; actor: string; resta
     const w = wr[0], r = rr[0];
     if (!w || !r) throw new Error('Charge not found');
     if (await tx.transaction.findUnique({ where: { reversesId: orig.id } })) throw new Error('This charge was already reversed');
-    if (D(r.payable_balance).lt(orig.amount)) throw new Error('The restaurant has already been paid for this amount. Correct it with accounting.');
+    if (D(r.payable_balance).lt(orig.amount)) throw new Error('The partner has already been paid for this amount. Correct it with accounting.');
 
     const live = w.status === 'ACTIVE' && w.expires_at.getTime() > Date.now();
     const newBal = live ? D(w.current_balance).plus(orig.amount) : D(w.current_balance);
@@ -139,7 +139,7 @@ export async function reverseTransaction(p: { txId: string; actor: string; resta
     await tx.transaction.create({
       data: {
         idempotencyKey: `reverse:${orig.id}`, walletId: orig.walletId, restaurantId: orig.restaurantId, type: 'REVERSAL', amount: orig.amount,
-        balanceAfter: newBal, status: 'APPROVED', declineReason: live ? null : 'Guest credit not restored: pass is no longer active', actor: p.actor, reversesId: orig.id
+        balanceAfter: newBal, status: 'APPROVED', declineReason: live ? null : 'Guest credit not restored: coupon is no longer active', actor: p.actor, reversesId: orig.id
       }
     });
     return { restored: live, walletId: orig.walletId, restaurantId: orig.restaurantId };
@@ -154,7 +154,7 @@ export async function replaceQr(walletId: string): Promise<string> {
   const token = await prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<{ serial_number: string; qr_version: number }[]>`SELECT serial_number, qr_version FROM guest_wallets WHERE id = ${walletId}::uuid FOR UPDATE`;
     const w = rows[0];
-    if (!w) throw new Error('Pass not found');
+    if (!w) throw new Error('Coupon not found');
     const v = w.qr_version + 1;
     const t = await signPassToken(w.serial_number, v);
     await tx.guestWallet.update({ where: { id: walletId }, data: { passToken: t, qrVersion: v, updatedAt: new Date() } });

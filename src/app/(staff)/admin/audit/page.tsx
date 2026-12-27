@@ -44,7 +44,7 @@ export default function Audit() {
   const cols: Col<L>[] = [
     { header: t('When', 'الوقت'), cell: (r) => <span className="whitespace-nowrap text-ink/70">{new Date(r.at).toLocaleString(lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span> },
     { header: t('Who', 'الشخص'), primary: true, cell: (r) => <span><b>{r.actor}</b> <span className="text-xs text-ink/50">{r.role}</span></span> },
-    { header: t('Action', 'العملية'), cell: (r) => <Badge tone={tone(r.action)}>{r.action}</Badge> },
+    { header: t('Action', 'العملية'), cell: (r) => <Badge tone={tone(r.action)}>{r.action.replace(/^pass\./, 'coupon.').replace(/^(restaurant|merchant)\./, 'partner.')}</Badge> },
     { header: t('Item', 'العنصر'), cell: (r) => r.target ?? '—' },
     { header: t('Details', 'التفاصيل'), hideOnMobile: true, cell: (r) => <span className="break-words font-mono text-xs text-ink/60" dir="ltr">{r.details ? JSON.stringify(r.details) : ''}</span> }
   ];
