@@ -63,7 +63,7 @@ export async function api<T = any>(url: string, init?: { method?: string; body?:
       cache: 'no-store',
       signal: init?.signal
     });
-    if (r.status === 401 && !url.startsWith('/api/auth/') && !url.startsWith('/api/cashier/') && url !== '/api/redeem') {
+    if (r.status === 401 && !url.startsWith('/api/auth/') && !url.startsWith('/api/cashier/') && !url.startsWith('/api/terminal/') && url !== '/api/redeem') {
       clearApiCache();
       window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname);
     }

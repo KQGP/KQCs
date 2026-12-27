@@ -5,13 +5,23 @@ import { useLang, LangToggle } from '@/components/Lang';
 import { DateRange } from '@/components/DateRange';
 import { Badge, BusyButton, Field, Skeleton, useUI } from '@/components/ui';
 import { api, money, payNo, riyadhToday } from '@/lib/client';
+import { DeviceProvider, useDevice } from '@/lib/device';
 
 type Res = { status: 'APPROVED' | 'DECLINED'; amount: string; balanceAfter: string | null; guestName?: string; reason?: string; replay?: boolean; txId?: string; retryable?: boolean };
 type Row = { id: string; at: string; guest: string; room: string; amount: string; status: 'Paid' | 'Undone' | 'Declined'; reason: string | null; undoneAt: string | null; canUndo: boolean };
 type Hist = { payable: string; totals: { meals: number; amount: string; undone: number; declined: number }; count: number; page: number; pages: number; rows: Row[] };
 type Pay = { restaurant: string; owed: string; paidTotal: string; rows: { id: string; number: number; at: string; amount: string; note: string | null }[] };
 
-export default function Cashier() {
+export default function CashierPage() {
+  return <DeviceProvider><Cashier /></DeviceProvider>;
+}
+
+type Charge = { status: 'PENDING' | 'PAID' | 'CANCELLED'; amount: string; txId: string; guest: string; balance: string };
+
+function Cashier() {
+  const dev = useDevice();
+  const [chargeId, setChargeId] = useState('');
+  const [sending, setSending] = useState(false);
   const { t, lang } = useLang();
   const { confirm, toast } = useUI();
   const loc = lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB';
@@ -21,7 +31,7 @@ export default function Cashier() {
   const [loginBusy, setLoginBusy] = useState(false);
   const [err, setErr] = useState('');
   const [tab, setTab] = useState<'pay' | 'history' | 'payments'>('pay');
-  const [phase, setPhase] = useState<'keypad' | 'scan' | 'result'>('keypad');
+  const [phase, setPhase] = useState<'keypad' | 'scan' | 'tap' | 'result'>('keypad');
   const [amount, setAmount] = useState('');
   const [res, setRes] = useState<Res | null>(null);
   const [retrying, setRetrying] = useState(false);
@@ -210,6 +220,59 @@ export default function Cashier() {
     };
   }, [phase, facing, getReaderVideo, getReaderVideoTrack]);
 
+  /** The website's answer is the truth, also when the customer paid just before a cancel. */
+  function settle(c: Charge, cancelled: boolean) {
+    if (c.status === 'PENDING') return;
+    setChargeId(''); void dev.clear();
+    if (c.status === 'PAID') {
+      setRes({ status: 'APPROVED', amount: c.amount, balanceAfter: c.balance, guestName: c.guest, txId: c.txId }); setPhase('result'); beep(true);
+    } else {
+      setPhase('keypad');
+      if (!cancelled) setErr(t('Time ran out. Nothing was charged.', 'انتهى الوقت. لم يتم خصم أي مبلغ.'));
+    }
+  }
+
+  async function startTap() {
+    audio.current ??= new AudioContext(); audio.current.resume(); setErr(''); setSending(true);
+    try {
+      const r = await api<{ id: string; url: string; error?: string }>('/api/terminal/charge', { body: { amount } });
+      if (r.status === 401) { setShop(null); return; }
+      if (!r.ok) { setErr(r.data.error ?? 'Error'); return; }
+      try {
+        await dev.show({ url: r.data.url, org: 'PAY', guest: shop ?? '', balance: amount, expiresAt: 'Tap or scan', plainDate: true });
+      } catch {
+        await api(`/api/terminal/charge/${r.data.id}`, { method: 'DELETE' });
+        setErr(t('The display did not answer. Check the cable.', 'الشاشة لا تستجيب. تحقق من الكابل.'));
+        return;
+      }
+      setChargeId(r.data.id); setPhase('tap');
+    } catch {
+      setErr(t('No connection. Nothing was charged.', 'لا يوجد اتصال. لم يتم خصم أي مبلغ.'));
+    } finally { setSending(false); }
+  }
+
+  async function cancelTap() {
+    try {
+      const r = await api<Charge>(`/api/terminal/charge/${chargeId}`, { method: 'DELETE' });
+      if (r.ok) return settle(r.data, true);
+      if (r.status === 401) return setShop(null);
+    } catch { /* offline */ }
+    toast(t('No connection. Check History before charging again.', 'لا يوجد اتصال. راجع السجل قبل التحصيل مرة أخرى.'), 'bad');
+  }
+
+  const settleRef = useRef(settle);
+  settleRef.current = settle;
+  useEffect(() => {
+    if (!chargeId) return;
+    const i = setInterval(async () => {
+      try {
+        const r = await api<Charge>(`/api/terminal/charge/${chargeId}`, { noCache: true });
+        if (r.ok) settleRef.current(r.data, false); else if (r.status === 401) setShop(null);
+      } catch { /* try again on the next tick */ }
+    }, 2000);
+    return () => clearInterval(i);
+  }, [chargeId]);
+
   async function toggleTorch() {
     const s = scannerRef.current;
     const track = getReaderVideoTrack();
@@ -320,7 +383,7 @@ export default function Cashier() {
         <div className="flex items-center gap-2"><LangToggle /><button aria-label="Sign out" className="rounded-lg p-2 hover:bg-white/10" onClick={async () => { await fetch('/api/cashier/me', { method: 'DELETE' }); setShop(null); }}><LogOut size={18} /></button></div>
       </header>
       <nav className="grid grid-cols-3 gap-1 rounded-2xl bg-ink/5 p-1">
-        {(['pay', 'history', 'payments'] as const).map((k) => <button key={k} onClick={() => { setTab(k); if (phase === 'scan') setPhase('keypad'); }} className={`rounded-xl py-2.5 text-sm font-semibold ${tab === k ? 'bg-white shadow-sm' : 'text-ink/60'}`}>{k === 'pay' ? t('Charge', 'تحصيل') : k === 'history' ? t('History', 'السجل') : t('Payments', 'المدفوعات')}</button>)}
+        {(['pay', 'history', 'payments'] as const).map((k) => <button key={k} onClick={() => { if (phase === 'tap') return; setTab(k); if (phase === 'scan') setPhase('keypad'); }} className={`rounded-xl py-2.5 text-sm font-semibold ${tab === k ? 'bg-white shadow-sm' : 'text-ink/60'}`}>{k === 'pay' ? t('Charge', 'تحصيل') : k === 'history' ? t('History', 'السجل') : t('Payments', 'المدفوعات')}</button>)}
       </nav>
 
       {tab === 'pay' && phase === 'keypad' && (<>
@@ -329,8 +392,20 @@ export default function Cashier() {
         <div className="grid grid-cols-3 gap-2" dir="ltr">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map((k) => <button key={k} onClick={() => key(k)} aria-label={k === 'del' ? 'Delete' : k} className="rounded-2xl bg-white py-5 text-3xl font-bold shadow-card transition active:scale-95 active:bg-ink/10">{k === 'del' ? <Delete className="mx-auto" /> : k}</button>)}
         </div>
-        <button className="btn btn-lg mt-1 w-full" disabled={!(Number(amount) > 0)} onClick={startScan}><ScanLine />{t('Scan guest pass', 'مسح بطاقة الضيف')}</button>
+        {dev.status === 'ready' && <button className="btn btn-lg mt-1 w-full" disabled={sending || !(Number(amount) > 0)} onClick={startTap}>{sending ? '…' : t('Tap to pay', 'الدفع باللمس')}</button>}
+        <button className={dev.status === 'ready' ? 'btn-ghost w-full' : 'btn btn-lg mt-1 w-full'} disabled={sending || !(Number(amount) > 0)} onClick={startScan}><ScanLine />{t('Scan guest pass', 'مسح بطاقة الضيف')}</button>
+        {dev.status === 'disconnected' && <button className="btn-ghost w-full" onClick={() => dev.connect()}>{t('Connect display', 'توصيل الشاشة')}</button>}
+        {dev.error && <p className="text-center text-xs text-bad">{dev.error}</p>}
       </>)}
+
+      {tab === 'pay' && phase === 'tap' && (
+        <div className="space-y-4 rounded-2xl bg-white p-6 text-center shadow-card">
+          <div className="text-5xl font-extrabold tabular-nums" dir="ltr">{amount} SAR</div>
+          <p className="font-semibold">{t('Ask the customer to tap or scan, then confirm on their phone.', 'اطلب من العميل لمس الجهاز أو مسح الرمز ثم التأكيد من هاتفه.')}</p>
+          <RefreshCw className="mx-auto animate-spin text-ink/40" />
+          <button className="btn-ghost w-full" onClick={cancelTap}>{t('Cancel', 'إلغاء')}</button>
+        </div>
+      )}
 
       {tab === 'pay' && phase === 'scan' && (<>
         <div className="text-center text-3xl font-extrabold tabular-nums" dir="ltr">{amount} SAR</div>

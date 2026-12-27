@@ -92,7 +92,8 @@ export async function cashierGuard(): Promise<MerchantGuard> {
 }
 
 export async function terminalGuard(req: Request): Promise<MerchantGuard> {
-  return merchantGuard(await verifyTerminal(req.headers.get('authorization')?.replace(/^Bearer /, '')));
+  const bearer = req.headers.get('authorization')?.replace(/^Bearer /, '');
+  return bearer ? merchantGuard(await verifyTerminal(bearer)) : cashierGuard(); // the cashier web page signs in with its cookie
 }
 
 export async function audit(actor: { name: string; role: string }, action: string, target?: string, details?: Prisma.InputJsonValue) {
