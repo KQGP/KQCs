@@ -76,8 +76,11 @@ export default function InvoiceDoc() {
         <p className="text-sm text-ink/70">{t('Guest purchases at partners during the period:', 'مشتريات الضيوف لدى الشركاء خلال الفترة:')}</p>
         <DataTable rows={inv.lines} cols={cols} rowKey={(l) => `${l.at}${l.guest}${l.amount}${l.restaurant}`} empty="—" />
         <div className="ms-auto w-full max-w-xs space-y-1 text-sm">
-          <div className="flex justify-between"><span className="text-ink/60">{t('Subtotal', 'المجموع')}</span><span className="tabular-nums">{money(inv.subtotal)}</span></div>
-          <div className="flex justify-between"><span className="text-ink/60">{t('VAT', 'الضريبة')} {Number(inv.vatPercent)}%</span><span className="tabular-nums">{money(inv.vatAmount)}</span></div>
+          {/* Only invoices issued before tax was removed carry an amount here; their totals must still add up. */}
+          {Number(inv.vatAmount) > 0 && <>
+            <div className="flex justify-between"><span className="text-ink/60">{t('Subtotal', 'المجموع')}</span><span className="tabular-nums">{money(inv.subtotal)}</span></div>
+            <div className="flex justify-between"><span className="text-ink/60">{t('VAT', 'الضريبة')} {Number(inv.vatPercent)}%</span><span className="tabular-nums">{money(inv.vatAmount)}</span></div>
+          </>}
           <div className="flex justify-between border-t-2 border-ink pt-2 text-lg font-bold"><span>{t('Total', 'الإجمالي')}</span><span className="tabular-nums">{money(inv.total)} SAR</span></div>
         </div>
         {inv.note && <p className="rounded-lg bg-ink/[.04] p-3 text-sm">{inv.note}</p>}

@@ -47,8 +47,6 @@ export async function POST(req: Request) {
   try {
     const b = await req.json();
     const { to, end } = billingDay(b.to);
-    const vat = Number(b.vatPercent ?? 0);
-    if (!(vat >= 0 && vat <= 100)) throw new Error('VAT must be between 0 and 100');
     const company = await prisma.company.findUnique({ where: { id: String(b.companyId) } });
     if (!company) throw new Error('Select a company');
     const inv = await prisma.$transaction(async (tx) => {
@@ -56,13 +54,12 @@ export async function POST(req: Request) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('kqcs.invoice'))`;
       const items = await unbilledItems(company.id, end, tx);
       if (!items.total.gt(0)) throw new Error('Nothing to invoice up to that date');
-      const vatAmount = items.total.times(vat).div(100).toDecimalPlaces(2);
       const last = await tx.invoice.aggregate({ _max: { number: true } });
       const first = riyadhDate(items.lines[0].at);
       const created = await tx.invoice.create({
         data: {
           number: (last._max.number ?? 0) + 1,
-          companyId: company.id, periodFrom: new Date(first), periodTo: new Date(to), subtotal: items.total, vatPercent: D(vat), vatAmount, total: items.total.plus(vatAmount),
+          companyId: company.id, periodFrom: new Date(first), periodTo: new Date(to), subtotal: items.total, vatPercent: D(0), vatAmount: D(0), total: items.total,
           lines: items.lines.map((l) => ({ at: l.at.toISOString(), guest: l.guest, room: l.room, restaurant: l.restaurant, kind: l.kind, amount: l.amount })),
           note: b.note ? String(b.note).slice(0, 300) : null, issuedBy: g.s.name
         }

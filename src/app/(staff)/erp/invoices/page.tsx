@@ -17,7 +17,7 @@ export default function Invoices() {
   const [rows, setRows] = useState<I[] | null>(() => getCached<I[]>('/api/accounting/invoices'));
   const [tab, setTab] = useState<'ALL' | I['status']>('ALL');
   const [cos, setCos] = useState<{ id: string; name: string }[]>(() => getCached('/api/companies?lite=1') ?? []);
-  const [form, setForm] = useState<{ companyId: string; to: string; vat: string; note: string } | null>(null);
+  const [form, setForm] = useState<{ companyId: string; to: string; note: string } | null>(null);
   const [preview, setPreview] = useState<{ loading: boolean; total: number; purchases: number; lines: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => { const r = await api('/api/accounting/invoices'); if (r.ok) setRows(r.data); }, []);
@@ -47,7 +47,7 @@ export default function Invoices() {
 
   async function create(e: React.FormEvent) {
     e.preventDefault(); if (!form) return; setBusy(true);
-    const r = await api('/api/accounting/invoices', { body: { companyId: form.companyId, to: form.to, vatPercent: form.vat, note: form.note } });
+    const r = await api('/api/accounting/invoices', { body: { companyId: form.companyId, to: form.to, note: form.note } });
     setBusy(false);
     if (!r.ok) return toast(r.data.error, 'bad');
     toast(t('Invoice created', 'تم إنشاء الفاتورة')); router.push(`/erp/invoices/${r.data.id}`);
@@ -69,8 +69,6 @@ export default function Invoices() {
     { header: t('Invoice', 'الفاتورة'), primary: true, cell: (i) => <Link className="font-mono font-bold text-brand underline-offset-2 hover:underline" dir="ltr" href={`/erp/invoices/${i.id}`}>{invNo(i.number)}</Link> },
     { header: t('Company', 'الشركة'), cell: (i) => <span className="font-semibold">{i.company}</span> },
     { header: t('Period', 'الفترة'), cell: (i) => <span className="whitespace-nowrap text-ink/70" dir="ltr">{i.from} → {i.to}</span> },
-    { header: t('Subtotal', 'المجموع'), hideOnMobile: true, end: true, cell: (i) => <span className="tabular-nums">{money(i.subtotal)}</span> },
-    { header: t('VAT', 'الضريبة'), hideOnMobile: true, end: true, cell: (i) => <span className="tabular-nums">{money(i.vatAmount)}</span> },
     { header: t('Total (SAR)', 'الإجمالي (ريال)'), end: true, cell: (i) => <b className={`tabular-nums ${i.status === 'VOID' ? 'text-ink/40 line-through' : ''}`}>{money(i.total)}</b> },
     { header: t('Status', 'الحالة'), cell: (i) => <Badge tone={tone(i.status)}>{label(i.status)}</Badge> },
     { header: '', actions: true, cell: (i) => (<>
@@ -83,7 +81,7 @@ export default function Invoices() {
   return (
     <>
       <PageHeader title={t('Invoices', 'الفواتير')} subtitle={t('Bill client companies for what their guests spent.', 'فوترة الشركات العميلة بقيمة ما أنفقه ضيوفها.')}
-        actions={<button className="btn" onClick={() => { const today = riyadhToday(); setForm({ companyId: '', to: addDays(`${today.slice(0, 8)}01`, -1), vat: '15', note: '' }); }}><FilePlus2 size={16} />{t('New invoice', 'فاتورة جديدة')}</button>} />
+        actions={<button className="btn" onClick={() => { const today = riyadhToday(); setForm({ companyId: '', to: addDays(`${today.slice(0, 8)}01`, -1), note: '' }); }}><FilePlus2 size={16} />{t('New invoice', 'فاتورة جديدة')}</button>} />
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label={t('To collect', 'للتحصيل')} value={rows ? money(sum('ISSUED')) : null} unit="SAR" tone="warn" hint={rows && `${rows.filter((i) => i.status === 'ISSUED').length} ${t('unpaid invoices', 'فاتورة غير مدفوعة')}`} />
         <Stat label={t('Collected', 'تم تحصيله')} value={rows ? money(sum('PAID')) : null} unit="SAR" tone="ok" />
@@ -102,25 +100,16 @@ export default function Invoices() {
             <Field label={t('Company', 'الشركة')}><select className="input" required value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}><option value="" disabled>{t('Select a company…', 'اختر شركة…')}</option>{cos.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
             <Field label={t('Bill everything up to', 'فوترة كل ما قبل وحتى تاريخ')}><input type="date" className="input" required max={addDays(riyadhToday(), -1)} value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} /></Field>
             <p className="text-xs text-ink/50">{t('Includes every purchase not yet invoiced, so nothing is missed or billed twice.', 'تشمل كل المشتريات غير المفوترة، فلا يُفقد شيء ولا يتكرر.')}</p>
-            <Field label={t('VAT %', 'نسبة الضريبة %')}><input className="input" inputMode="decimal" required value={form.vat} onChange={(e) => setForm({ ...form, vat: e.target.value })} /></Field>
             {preview && (
               <div className="space-y-1 rounded-xl bg-ink/[.04] p-3 text-sm">
                 {preview.loading ? <div className="text-ink/50">{t('Calculating preview…', 'جارٍ حساب المعاينة…')}</div>
                   : preview.total <= 0 ? <div className="text-warn">{t('Nothing left to invoice up to this date.', 'لا يوجد ما يُفوتر حتى هذا التاريخ.')}</div>
-                  : (() => {
-                    const vatPct = Number(form.vat) || 0;
-                    const vatAmt = Math.round(preview.total * vatPct) / 100;
-                    const grand = preview.total + vatAmt;
-                    return (<>
-                      <div className="flex justify-between text-ink/70"><span>{t('Purchases', 'المشتريات')}</span><span className="tabular-nums">{preview.purchases}</span></div>
-                      <div className="flex justify-between"><span>{t('Subtotal', 'المجموع')}</span><span className="tabular-nums">{money(preview.total)} SAR</span></div>
-                      <div className="flex justify-between text-ink/70"><span>{t('VAT', 'الضريبة')} {vatPct}%</span><span className="tabular-nums">{money(vatAmt)} SAR</span></div>
-                      <div className="flex justify-between border-t border-ink/10 pt-1 font-bold"><span>{t('Total', 'الإجمالي')}</span><span className="tabular-nums">{money(grand)} SAR</span></div>
-                    </>);
-                  })()}
+                  : (<>
+                    <div className="flex justify-between text-ink/70"><span>{t('Purchases', 'المشتريات')}</span><span className="tabular-nums">{preview.purchases}</span></div>
+                    <div className="flex justify-between border-t border-ink/10 pt-1 font-bold"><span>{t('Total', 'الإجمالي')}</span><span className="tabular-nums">{money(preview.total)} SAR</span></div>
+                  </>)}
               </div>
             )}
-            <p className="text-xs text-ink/50">{t('15% is the standard Saudi VAT rate. It is added on top of the purchase amounts: confirm with your accountant that this is right for you.', '15% هي النسبة القياسية في السعودية. تُضاف فوق مبالغ المشتريات: تأكد من ذلك مع محاسبك.')}</p>
             <Field label={t('Note (optional)', 'ملاحظة (اختياري)')}><input className="input" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>
             <div className="flex justify-end gap-2"><button type="button" className="btn-ghost" onClick={() => setForm(null)}>{t('Cancel', 'إلغاء')}</button><BusyButton busy={busy}>{t('Create invoice', 'إنشاء الفاتورة')}</BusyButton></div>
           </form>

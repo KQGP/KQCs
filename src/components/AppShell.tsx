@@ -5,7 +5,6 @@ import { usePathname } from 'next/navigation';
 import { Banknote, BedDouble, BookOpen, Building2, FileText, KeyRound, LayoutDashboard, List, LogOut, Menu, Receipt, ScrollText, Store, Users, X, type LucideIcon } from 'lucide-react';
 import { useLang } from './Lang';
 import DeviceChip from './DeviceChip';
-import { APP_NAME } from '@/lib/brand';
 import { api, clearApiCache } from '@/lib/client';
 
 type Role = 'ADMIN' | 'ACCOUNTANT' | 'STAFF';
@@ -51,7 +50,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     <div className="flex h-full flex-col overflow-hidden bg-ink text-white lg:rounded-[2rem]">
       <div className="flex items-center gap-3 px-4 py-3">
         <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl rounded-br-md bg-accent text-ink text-lg font-bold">{(me?.org ?? 'H').slice(0, 1)}</div>
-        <div className="min-w-0"><div className="truncate font-bold leading-tight">{me?.org ?? '…'}</div><div className="text-xs text-white/60">{APP_NAME}</div></div>
+        <div className="min-w-0"><div className="truncate font-bold leading-tight">{me?.org ?? '…'}</div></div>
       </div>
       <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 [@media(min-height:860px)]:space-y-4">
         {groups.filter((g) => me && g.roles.includes(me.role)).map((g) => (

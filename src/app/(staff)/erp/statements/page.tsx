@@ -7,7 +7,7 @@ import { DateRange } from '@/components/DateRange';
 import { Letterhead, Meta, type Issuer } from '@/components/Doc';
 import { DataTable, type Col } from '@/components/DataTable';
 import { BusyButton, Field, Modal, PageHeader, Skeleton, useUI } from '@/components/ui';
-import { api, getCached, money, payNo, riyadhToday } from '@/lib/client';
+import { api, getCached, money, payNo, riyadhToday, addDays } from '@/lib/client';
 
 type Line = { id: string; at: string; guest: string; room: string; restaurant: string; kind: string; amount: string };
 type St = { kind: 'company' | 'restaurant'; entity: { name: string; sub: string }; from: string; to: string; issuer: Issuer; lines: Line[]; total: string; purchases: number; extras: any };
@@ -24,7 +24,7 @@ export default function Statements() {
   const [opts, setOpts] = useState<{ id: string; name: string }[] | null>(() => getCached(optsUrl));
   const [st, setSt] = useState<St | null>(null);
   const [loading, setLoading] = useState(false);
-  const [inv, setInv] = useState<{ vat: string; note: string } | null>(null);
+  const [inv, setInv] = useState<{ note: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -47,9 +47,13 @@ export default function Statements() {
     return () => ac.abort();
   }, [qs]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Only finished days can be invoiced.
+  const yesterday = addDays(riyadhToday(), -1);
+  const billTo = range.to < yesterday ? range.to : yesterday;
+
   async function createInvoice(e: React.FormEvent) {
     e.preventDefault(); if (!inv) return; setBusy(true);
-    const r = await api('/api/accounting/invoices', { body: { companyId: id, from: range.from, to: range.to, vatPercent: inv.vat, note: inv.note } });
+    const r = await api('/api/accounting/invoices', { body: { companyId: id, to: billTo, note: inv.note } });
     setBusy(false);
     if (!r.ok) return toast(r.data.error, 'bad');
     toast(t('Invoice created', 'تم إنشاء الفاتورة')); router.push(`/erp/invoices/${r.data.id}`);
@@ -69,7 +73,7 @@ export default function Statements() {
         actions={st && (<>
           <a className="btn-ghost" href={`/api/accounting/statement?${qs}&format=csv`}><Download size={16} />CSV</a>
           <button className="btn-ghost" onClick={() => window.print()}><Printer size={16} />PDF</button>
-          {st.kind === 'company' && Number(st.total) > 0 && <button className="btn" onClick={() => setInv({ vat: '15', note: '' })}><FilePlus2 size={16} />{t('Create invoice', 'إنشاء فاتورة')}</button>}
+          {st.kind === 'company' && Number(st.total) > 0 && <button className="btn" onClick={() => setInv({ note: '' })}><FilePlus2 size={16} />{t('Create invoice', 'إنشاء فاتورة')}</button>}
         </>)} />
       <div className="no-print space-y-3">
         <div className="flex flex-wrap items-end gap-3">
@@ -126,9 +130,7 @@ export default function Statements() {
       {inv && st && (
         <Modal title={t('Create invoice', 'إنشاء فاتورة')} onClose={() => setInv(null)}>
           <form onSubmit={createInvoice} className="space-y-3">
-            <p className="text-sm text-ink/70">{st.entity.name} · <span dir="ltr">{st.from} → {st.to}</span> · <b>{money(st.total)} SAR</b></p>
-            <Field label={t('VAT %', 'نسبة الضريبة %')}><input className="input" inputMode="decimal" required value={inv.vat} onChange={(e) => setInv({ ...inv, vat: e.target.value })} /></Field>
-            <p className="text-xs text-ink/50">{t('15% is the standard Saudi VAT rate. Confirm the correct treatment of prepaid credit with your accountant.', '15% هي النسبة القياسية في السعودية. تأكد من المعالجة الضريبية الصحيحة مع محاسبك.')}</p>
+            <p className="text-sm text-ink/70">{st.entity.name}: {t('every purchase not yet invoiced, up to', 'كل المشتريات غير المفوترة حتى')} <b dir="ltr">{billTo}</b></p>
             <Field label={t('Note (optional)', 'ملاحظة (اختياري)')}><input className="input" value={inv.note} onChange={(e) => setInv({ ...inv, note: e.target.value })} /></Field>
             <div className="flex justify-end gap-2"><button type="button" className="btn-ghost" onClick={() => setInv(null)}>{t('Cancel', 'إلغاء')}</button><BusyButton busy={busy}>{t('Create invoice', 'إنشاء الفاتورة')}</BusyButton></div>
           </form>

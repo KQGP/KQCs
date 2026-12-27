@@ -50,7 +50,7 @@ Double-entry books, upgrade steps and limits: see [ACCOUNTING.md](ACCOUNTING.md)
 - A phone only finds coupons saved in the **same browser**. Links opened inside another app's browser may need to be opened once in Safari or Chrome, or pasted on the payment page.
 
 ## Accounting
-Dashboard, searchable ledger with export, printable statements with CSV, VAT invoices (`INV-00001`) and payout vouchers (`PAY-00001`). Set `ORG_ADDRESS` and `ORG_VAT_NUMBER` to print them on documents.
+Dashboard, searchable ledger with export, printable statements with CSV, invoices (`INV-00001`) and payout vouchers (`PAY-00001`). Set `ORG_ADDRESS` to print it on documents.
 
 ## Archiving
 Accounting records are never lost. Archiving hides a company or partner and keeps its history, and needs everything settled first. Permanent delete works only for accounts with no history. Partner types: restaurant, grocery, fuel station, other.
