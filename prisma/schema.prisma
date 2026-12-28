@@ -71,6 +71,7 @@ model GuestWallet {
   stopReason     String?       @map("stop_reason")
   phone          String?
   email          String?
+  note           String?
   walletAddedAt  DateTime?     @map("wallet_added_at") @db.Timestamptz(3)
   status         WalletStatus  @default(ACTIVE)
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -82,6 +83,16 @@ model GuestWallet {
   @@index([status, expiresAt])
   @@index([createdAt(sort: Desc)])
   @@map("guest_wallets")
+}
+
+model Guest {
+  idNo      String   @id @map("id_no")
+  name      String
+  phone     String?
+  email     String?
+  note      String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@map("guests")
 }
 
 model Restaurant {

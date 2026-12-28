@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Smartphone, CalendarPlus, ChevronLeft, ChevronRight, PauseCircle, PlayCircle, Plus, RefreshCw, Search, XCircle } from 'lucide-react';
+import GuestPicker from '@/components/GuestPicker';
 import SendPanel from '@/components/SendPanel';
 import { useDevice } from '@/lib/device';
 import { useMe } from '@/components/AppShell';
@@ -34,7 +35,7 @@ export default function Hotel() {
   const listUrl = `/api/passes/list?status=${view}&q=${encodeURIComponent(q)}&page=${page}`;
   type ListData = { wallets: W[]; count: number; page: number; pages: number; totals: { company: string; passes: number; balance: string }[] };
   const [list, setList] = useState<ListData | null>(() => getCached<ListData>(listUrl));
-  const [f, setF] = useState({ companyId: '', guestName: '', roomOrRef: '', phone: '', email: '', ...DEFAULTS });
+  const [f, setF] = useState({ companyId: '', guestName: '', roomOrRef: '', phone: '', email: '', note: '', ...DEFAULTS });
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState<{ room: string; id: string; token: string; url: string; qr: string; guest: string; balance: string; expiresAt: string; phone: string | null; email: string | null } | null>(null);
   const [sel, setSel] = useState<Detail | null>(null);
@@ -103,12 +104,12 @@ export default function Hotel() {
     const days = Number(f.days);
     if (!f.custom && !(days >= 1 && days <= 365)) return toast(t('Days must be between 1 and 365', 'عدد الأيام بين 1 و 365'), 'bad');
     setBusy(true);
-    const body: Record<string, unknown> = { companyId: f.companyId, guestName: f.guestName, roomOrRef: f.roomOrRef, amount: f.amount, phone: f.phone, email: f.email };
+    const body: Record<string, unknown> = { companyId: f.companyId, guestName: f.guestName, roomOrRef: f.roomOrRef, amount: f.amount, phone: f.phone, email: f.email, note: f.note };
     if (f.custom) body.expiresAt = new Date(f.custom).toISOString(); else body.days = days;
     const r = await api('/api/passes/create', { body }); setBusy(false);
     if (!r.ok) return toast(r.data.error, 'bad');
     setIssued({ room: f.roomOrRef, id: r.data.id, token: r.data.token, url: r.data.url, qr: await QRCode.toDataURL(r.data.url, { width: 420, margin: 1 }), guest: f.guestName, balance: r.data.balance, expiresAt: r.data.expiresAt, phone: r.data.phone, email: r.data.email });
-    setF({ companyId: f.companyId, guestName: '', roomOrRef: '', phone: '', email: '', ...DEFAULTS }); load();
+    setF({ companyId: f.companyId, guestName: '', roomOrRef: '', phone: '', email: '', note: '', ...DEFAULTS }); load();
   }
 
   async function openRecord(id: string) {
@@ -179,6 +180,8 @@ export default function Hotel() {
           <Field label={t('Guest name', 'اسم الضيف')}><input className="input" required value={f.guestName} onChange={(e) => setF({ ...f, guestName: e.target.value })} /></Field>
           <Field label={t('ID', 'الهوية')}><input className="input" required value={f.roomOrRef} onChange={(e) => setF({ ...f, roomOrRef: e.target.value })} /></Field>
         </div>
+        <GuestPicker name={f.guestName} idNo={f.roomOrRef} onPick={(g) => setF((x) => ({ ...x, guestName: g.name, roomOrRef: g.idNo, phone: g.phone ?? '', email: g.email ?? '' }))} />
+        <Field label={t('Note (optional)', 'ملاحظة (اختياري)')}><input className="input" maxLength={500} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('WhatsApp number (optional)', 'رقم واتساب (اختياري)')}><input className="input" type="tel" inputMode="tel" dir="ltr" placeholder="05xxxxxxxx / +9665…" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
           <Field label={t('Email (optional)', 'البريد الإلكتروني (اختياري)')}><input className="input" type="email" dir="ltr" placeholder="guest@example.com" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
@@ -245,7 +248,7 @@ export default function Hotel() {
         <Modal xl title={sel.wallet.guestName} onClose={() => setSel(null)}>
           <div className="grid items-start gap-4 lg:grid-cols-3">
             <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm text-ink/70">{sel.wallet.company} · {sel.wallet.roomOrRef}</div><Badge tone={selInfo[0]}>{selInfo[1]}</Badge></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm text-ink/70">{sel.wallet.company} · {sel.wallet.roomOrRef}{(sel.wallet as { note?: string | null }).note ? ` · ${(sel.wallet as { note?: string | null }).note}` : ''}</div><Badge tone={selInfo[0]}>{selInfo[1]}</Badge></div>
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div className="text-4xl font-bold tabular-nums">{sel.wallet.balance}<span className="ms-2 text-base font-medium text-ink/50">/ {sel.wallet.initial} SAR</span></div>
               <div className="text-sm text-ink/60">{t('Expires', 'ينتهي')}: {dt(sel.wallet.expiresAt)}</div>

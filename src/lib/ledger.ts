@@ -184,7 +184,7 @@ export async function assertCreditRoom(tx: Prisma.TransactionClient, companyId: 
   if (outstanding.plus(amt).gt(limit)) throw new Error(`Company credit limit exceeded (unspent ${fmt(outstanding)} of ${fmt(limit)} SAR)`);
 }
 
-export async function createPass(p: { companyId: string; guestName: string; roomOrRef: string; amount: string; expiresAt: Date; actor: string; phone?: string | null; email?: string | null }) {
+export async function createPass(p: { companyId: string; guestName: string; roomOrRef: string; amount: string; expiresAt: Date; actor: string; phone?: string | null; email?: string | null; note?: string | null }) {
   const amt = D(p.amount);
   if (!amt.gt(0) || amt.decimalPlaces() > 2) throw new Error('Enter a valid amount');
   if (p.expiresAt.getTime() <= Date.now()) throw new Error('Expiry must be in the future');
@@ -194,8 +194,10 @@ export async function createPass(p: { companyId: string; guestName: string; room
   return prisma.$transaction(async (tx) => {
     await assertCreditRoom(tx, p.companyId, amt);
     const w = await tx.guestWallet.create({
-      data: { passToken: token, serialNumber: serial, guestName: p.guestName, roomOrRef: p.roomOrRef, companyId: p.companyId, initialBalance: amt, currentBalance: amt, expiresAt: p.expiresAt, phone: p.phone ?? null, email: p.email ?? null }
+      data: { passToken: token, serialNumber: serial, guestName: p.guestName, roomOrRef: p.roomOrRef, companyId: p.companyId, initialBalance: amt, currentBalance: amt, expiresAt: p.expiresAt, phone: p.phone ?? null, email: p.email ?? null, note: p.note ?? null }
     });
+    // Every new guest is kept in the guest store. An existing name is only changed from the Guests screen.
+    await tx.guest.upsert({ where: { idNo: p.roomOrRef }, create: { idNo: p.roomOrRef, name: p.guestName, phone: p.phone, email: p.email }, update: { phone: p.phone ?? undefined, email: p.email ?? undefined } });
     await tx.transaction.create({ data: { idempotencyKey: `issue:${w.id}`, walletId: w.id, type: 'ISSUANCE', amount: amt, balanceAfter: amt, status: 'APPROVED', actor: p.actor } });
     return w;
   }, TX);

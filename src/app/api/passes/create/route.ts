@@ -21,7 +21,7 @@ export async function POST(req: Request) {
     if (String(b.phone ?? '').trim() && !phone) throw new Error('That WhatsApp number does not look valid');
     const email = cleanEmail(b.email) || null;
     if (email && !isEmail(email)) throw new Error('That email address does not look valid');
-    const w = await createPass({ companyId: String(b.companyId), guestName: String(b.guestName).trim(), roomOrRef: String(b.roomOrRef).trim(), amount: String(b.amount), expiresAt, actor: g.s.name, phone, email });
+    const w = await createPass({ companyId: String(b.companyId), guestName: String(b.guestName).trim(), roomOrRef: String(b.roomOrRef).trim(), amount: String(b.amount), expiresAt, actor: g.s.name, phone, email, note: String(b.note ?? '').trim().slice(0, 500) || null });
     await audit(g.s, 'pass.issue', `${w.guestName} (${w.roomOrRef})`, { amount: String(b.amount), expiresAt: w.expiresAt.toISOString() });
     return NextResponse.json({ id: w.id, token: w.passToken, url: `${appUrl()}/pass/${w.passToken}`, phone: w.phone, email: w.email, balance: w.currentBalance.toFixed(2), expiresAt: w.expiresAt });
   } catch (e: any) {
