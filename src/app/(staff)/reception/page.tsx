@@ -268,7 +268,7 @@ export default function Hotel() {
                     {sel.wallet.status === 'ACTIVE' && <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'STOP')}><PauseCircle size={14} />{t('Stop coupon', 'إيقاف')}</button>}
                     {sel.wallet.status === 'SUSPENDED' && <button disabled={busy} className="btn btn-sm" onClick={() => act(sel.wallet.id, 'RESUME')}><PlayCircle size={14} />{t('Resume coupon', 'استئناف')}</button>}
                     <button disabled={busy} className="btn-ghost btn-sm" onClick={() => act(sel.wallet.id, 'REPLACE_QR')}><RefreshCw size={14} />{t('Replace QR', 'استبدال الرمز')}</button>
-                    {sel.wallet.status !== 'EXPIRED' && <button disabled={busy} className="btn-danger btn-sm" onClick={() => act(sel.wallet.id, 'CANCEL')}><XCircle size={14} />{t('Cancel coupon', 'إلغاء القسيمة')}</button>}
+                    {me?.role === 'ADMIN' && sel.wallet.status !== 'EXPIRED' && <button disabled={busy} className="btn-danger btn-sm" onClick={() => act(sel.wallet.id, 'CANCEL')}><XCircle size={14} />{t('Cancel coupon', 'إلغاء القسيمة')}</button>}
                   </div>
                 )}
               </div>

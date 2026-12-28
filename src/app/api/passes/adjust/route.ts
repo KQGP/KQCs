@@ -11,6 +11,8 @@ type Row = { current_balance: any; status: string; expires_at: Date; stop_reason
 
 export async function POST(req: Request) {
   const g = await guard(['ADMIN', 'STAFF']); if (g.res) return g.res;
+  // Cancelling voids the balance for good, so it needs an administrator. Staff can still Stop a coupon.
+  if (g.s.role !== 'ADMIN' && (await req.clone().json().catch(() => ({}))).action === 'CANCEL') return NextResponse.json({ error: 'Only an administrator can cancel a coupon. Use Stop instead.' }, { status: 403 });
   try {
     const { id, action: rawAction, amount } = await req.json();
     const action = rawAction === 'REVOKE' ? 'CANCEL' : rawAction;

@@ -35,6 +35,7 @@ export async function POST(req: Request) {
     const text = (v: unknown) => String(v ?? '').trim();
     const idNo = text(b.idNo), name = text(b.name), oldId = text(b.oldId);
     if (!idNo || !name) throw new Error('Name and ID are required');
+    if (oldId && oldId !== idNo && g.s.role !== 'ADMIN') throw new Error('Only an administrator can change a guest ID');
     const phone = text(b.phone) ? normalizePhone(b.phone) : null;
     if (text(b.phone) && !phone) throw new Error('That WhatsApp number does not look valid');
     const email = cleanEmail(b.email) || null;
@@ -51,4 +52,15 @@ export async function POST(req: Request) {
   } catch (e: any) {
     return NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
   }
+}
+
+/** Only a guest who never received a card can be deleted, so history is never lost. */
+export async function DELETE(req: Request) {
+  const g = await guard(['ADMIN']); if (g.res) return g.res;
+  const idNo = new URL(req.url).searchParams.get('id') ?? '';
+  if (await prisma.guestWallet.count({ where: { roomOrRef: idNo } })) return NextResponse.json({ error: 'This guest has cards and cannot be deleted' }, { status: 400 });
+  const r = await prisma.guest.deleteMany({ where: { idNo } });
+  if (!r.count) return NextResponse.json({ error: 'Guest not found' }, { status: 404 });
+  await audit(g.s, 'guest.delete', idNo);
+  return NextResponse.json({ ok: true });
 }

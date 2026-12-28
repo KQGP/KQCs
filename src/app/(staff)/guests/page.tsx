@@ -14,7 +14,8 @@ const EMPTY = { oldId: '', idNo: '', name: '', phone: '', email: '', note: '' };
 
 export default function Guests() {
   const { t } = useLang();
-  const { toast } = useUI();
+  const { toast, confirm } = useUI();
+  const isAdmin = useMe()?.role === 'ADMIN';
   const org = useMe()?.org ?? '';
   const [scope, setScope] = useState<'all' | 'ours' | 'partners'>('all');
   const [phone, setPhone] = useState('');
@@ -55,6 +56,13 @@ export default function Guests() {
     toast(r.ok ? t('Sent', 'تم الإرسال') : r.data.error, r.ok ? undefined : 'bad');
   }
 
+  async function remove(g: Guest) {
+    if (!(await confirm({ title: t('Delete this guest?', 'حذف هذا الضيف؟'), message: g.name, confirmText: t('Delete', 'حذف'), danger: true }))) return;
+    const r = await api(`/api/guests?id=${encodeURIComponent(g.idNo)}`, { method: 'DELETE' });
+    if (!r.ok) return toast(r.data.error, 'bad');
+    setSel(null); void load();
+  }
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     const r = await api('/api/guests', { body: form });
@@ -79,7 +87,7 @@ export default function Guests() {
             {rows.map((g) => (
               <tr key={g.idNo} tabIndex={0} onClick={() => pick(g)} onKeyDown={(e) => e.key === 'Enter' && pick(g)} className={`cursor-pointer hover:bg-ink/5 ${sel?.idNo === g.idNo ? 'bg-ink/10' : ''}`}>
                 <td>{g.company ?? '—'}</td><td className="font-semibold">{g.name}</td><td>{g.idNo}</td><td>{g.cards}</td>
-                <td className="text-end"><button className="btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); setForm({ oldId: g.idNo, idNo: g.idNo, name: g.name, phone: g.phone ?? '', email: g.email ?? '', note: g.note ?? '' }); }}>{t('Edit', 'تعديل')}</button></td>
+                <td className="text-end"><button className="btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); setForm({ oldId: g.idNo, idNo: g.idNo, name: g.name, phone: g.phone ?? '', email: g.email ?? '', note: g.note ?? '' }); }}>{t('Edit', 'تعديل')}</button>{isAdmin && g.cards === 0 && <button className="btn-danger btn-sm ms-1" onClick={(e) => { e.stopPropagation(); void remove(g); }}>{t('Delete', 'حذف')}</button>}</td>
               </tr>))}
             {!rows.length && <tr><td colSpan={5} className="text-center text-ink/50">{t('No guests found.', 'لا يوجد ضيوف.')}</td></tr>}
           </tbody>

@@ -31,7 +31,7 @@ export function PartnerUsers({ partner, onClose }: { partner: { id: string; name
     toast(done); load();
   }
   async function reset(u: U) {
-    const password = await prompt({ title: t('Reset password', 'إعادة تعيين كلمة المرور'), label: `${u.name} · ${t('new password (4-20 characters)', 'كلمة مرور جديدة (4-20 حرفاً)')}`, minLength: 4, note: t('This user is signed out everywhere.', 'سيتم تسجيل خروج هذا المستخدم من كل الأجهزة.') });
+    const password = await prompt({ title: t('Reset password', 'إعادة تعيين كلمة المرور'), label: `${u.name} · ${t('new password (6-20 characters)', 'كلمة مرور جديدة (6-20 حرفاً)')}`, minLength: 4, note: t('This user is signed out everywhere.', 'سيتم تسجيل خروج هذا المستخدم من كل الأجهزة.') });
     if (password) await change('PATCH', { id: u.id, password }, t('Saved', 'تم الحفظ'));
   }
   async function remove(u: U) {
@@ -59,7 +59,7 @@ export function PartnerUsers({ partner, onClose }: { partner: { id: string; name
           <h3 className="font-bold">{t('Add user', 'إضافة مستخدم')}</h3>
           <Field label={t('Full name', 'الاسم الكامل')}><input className="input" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
           <Field label={t('Username', 'اسم المستخدم')}><input className="input" dir="ltr" required autoCapitalize="off" autoComplete="off" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} /></Field>
-          <Field label={t('Password (4-20 characters)', 'كلمة المرور (4-20 حرفاً)')}><input className="input" required minLength={4} maxLength={20} autoComplete="off" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
+          <Field label={t('Password (6-20 characters)', 'كلمة المرور (6-20 حرفاً)')}><input className="input" required minLength={6} maxLength={20} autoComplete="off" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
           <div className="flex justify-end"><BusyButton busy={busy}>{t('Add user', 'إضافة مستخدم')}</BusyButton></div>
         </form>
       </div>

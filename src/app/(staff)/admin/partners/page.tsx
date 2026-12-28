@@ -41,7 +41,7 @@ export default function Restaurants() {
     toast(t('Saved', 'تم الحفظ')); setForm(null); load();
   }
   async function resetPin(r: R) {
-    const pin = await prompt({ title: t('Reset password', 'إعادة تعيين كلمة المرور'), label: `${r.name} · ${t('new password (4-20 characters)', 'كلمة مرور جديدة (4-20 حرفاً)')}`, minLength: 4, note: t('Every device signed in to this partner is signed out.', 'سيتم تسجيل خروج كل الأجهزة المسجلة لهذا الشريك.') });
+    const pin = await prompt({ title: t('Reset password', 'إعادة تعيين كلمة المرور'), label: `${r.name} · ${t('new password (6-20 characters)', 'كلمة مرور جديدة (6-20 حرفاً)')}`, minLength: 4, note: t('Every device signed in to this partner is signed out.', 'سيتم تسجيل خروج كل الأجهزة المسجلة لهذا الشريك.') });
     if (!pin) return;
     const res = await api('/api/admin/restaurants', { method: 'PATCH', body: { id: r.id, pin } });
     if (!res.ok) return toast(res.data.error, 'bad');
@@ -88,7 +88,7 @@ export default function Restaurants() {
             <Field label={t('Partner name', 'اسم الشريك')}><input className="input" required autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label={t('Type', 'النوع')}><select className="input" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as Kind })}>{KINDS.map((k) => <option key={k} value={k}>{kindLabel(k, t)}</option>)}</select></Field>
             <Field label={t('Sign-in ID', 'رقم الدخول')}><input className="input" dir="ltr" placeholder={form.id ? '' : t('leave empty for the next number (1, 2, 3…)', 'اتركه فارغاً للرقم التالي (1، 2، 3…)')} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></Field>
-            {!form.id && <Field label={t('Password (4-20 characters)', 'كلمة المرور (4-20 حرفاً)')}><input className="input" required minLength={4} maxLength={20} value={form.pin} onChange={(e) => setForm({ ...form, pin: e.target.value })} /></Field>}
+            {!form.id && <Field label={t('Password (6-20 characters)', 'كلمة المرور (6-20 حرفاً)')}><input className="input" required minLength={6} maxLength={20} value={form.pin} onChange={(e) => setForm({ ...form, pin: e.target.value })} /></Field>}
             <div className="flex justify-end gap-2 pt-1"><button type="button" className="btn-ghost" onClick={() => setForm(null)}>{t('Cancel', 'إلغاء')}</button><BusyButton busy={busy}>{t('Save', 'حفظ')}</BusyButton></div>
           </form>
         </Modal>

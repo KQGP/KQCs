@@ -36,7 +36,7 @@ export async function POST(req: Request) {
     const name = String(b.name ?? '').trim();
     const pin = String(b.pin ?? '');
     if (!name) throw new Error('Name is required');
-    if (pin.length < 4 || pin.length > 20) throw new Error('Password must be 4 to 20 characters');
+    if (pin.length < 6 || pin.length > 20) throw new Error('Password must be 6 to 20 characters');
     let code = String(b.code ?? '').trim();
     if (code) await checkCode(code);
     else {
@@ -63,7 +63,7 @@ export async function PATCH(req: Request) {
     if (b.code !== undefined) { const c = String(b.code).trim(); if (c !== cur.code) { await checkCode(c, cur.id); data.code = c; actions.push('restaurant.change_id'); } }
     if (b.pin !== undefined) {
       const pin = String(b.pin);
-      if (pin.length < 4 || pin.length > 20) throw new Error('Password must be 4 to 20 characters');
+      if (pin.length < 6 || pin.length > 20) throw new Error('Password must be 6 to 20 characters');
       data.pinCode = await bcrypt.hash(pin, 10); data.sessionVersion = { increment: 1 }; actions.push('restaurant.reset_password');
     }
     if (b.active !== undefined && !!b.active !== cur.active) {
