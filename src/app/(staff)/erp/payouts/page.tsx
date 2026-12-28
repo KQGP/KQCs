@@ -7,6 +7,7 @@ import { DataTable, type Col } from '@/components/DataTable';
 import { DateRange } from '@/components/DateRange';
 import { Badge, BusyButton, Field, Modal, PageHeader, Stat, useUI } from '@/components/ui';
 import { api, getCached, invalidateCache, money, noLeadingZero, payNo, riyadhToday, useRefetchOnFocus } from '@/lib/client';
+import { useLive } from '@/lib/live';
 
 type R = { id: string; code: string | null; name: string; active: boolean; archived: boolean; payable: string; settlements: { id: string; number: number; at: string; amount: string; note: string | null }[] };
 type P = { id: string; number: number; at: string; restaurant: string; amount: string; note: string | null; by: string | null; voided: boolean };
@@ -34,6 +35,7 @@ export default function Payouts() {
   useEffect(() => { loadBalances(); }, [loadBalances]);
   useEffect(() => { void loadHist(); }, [loadHist]);
   useRefetchOnFocus(() => { loadBalances(); loadHist(); });
+  useLive(() => { loadBalances(); loadHist(); });
 
   async function submit(e: React.FormEvent) {
     e.preventDefault(); if (!pay) return; setBusy(true);

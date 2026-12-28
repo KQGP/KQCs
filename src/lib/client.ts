@@ -8,6 +8,14 @@ const MAX_CACHE_ENTRIES = 120;
 const getCache = new Map<string, { data: any; at: number }>();
 const inflightGets = new Map<string, Promise<ApiResult<any>>>();
 
+// Bumped on every invalidation, so a request that started before a change never refills the cache with old data.
+let generation = 0;
+export const LIVE_CHANNEL = 'kqcs.live';
+function announceChange() {
+  if (typeof BroadcastChannel === 'undefined') return;
+  const ch = new BroadcastChannel(LIVE_CHANNEL); ch.postMessage(1); ch.close();
+}
+
 export function getCached<T = any>(url: string): T | null {
   const e = getCache.get(url);
   if (!e) return null;
@@ -21,6 +29,8 @@ export function setCached(url: string, data: any) {
 }
 
 export function invalidateCache(...prefixes: string[]) {
+  generation++;
+  inflightGets.clear(); // a reload after a change must not join a request sent before it
   if (!prefixes.length) { getCache.clear(); return; }
   getCache.forEach((_, k) => {
     if (prefixes.some((p) => k.startsWith(p))) getCache.delete(k);
@@ -28,6 +38,7 @@ export function invalidateCache(...prefixes: string[]) {
 }
 
 export function clearApiCache() {
+  generation++;
   getCache.clear();
   inflightGets.clear();
 }
@@ -55,6 +66,7 @@ export async function api<T = any>(url: string, init?: { method?: string; body?:
     if (existing) return existing as Promise<ApiResult<T>>;
   }
 
+  const startedAt = generation;
   const run = (async (): Promise<ApiResult<T>> => {
     const r = await fetch(url, {
       method,
@@ -69,11 +81,12 @@ export async function api<T = any>(url: string, init?: { method?: string; body?:
     }
     const data = (await r.json().catch(() => ({}))) as T;
     if (r.ok) {
-      if (isGet && !init?.noCache) {
+      if (isGet && !init?.noCache && startedAt === generation) {
         if (getCache.size >= MAX_CACHE_ENTRIES) getCache.clear();
         getCache.set(url, { data, at: Date.now() });
       } else if (!isGet) {
         autoInvalidate(url);
+        announceChange();
       }
     }
     return { ok: r.ok, status: r.status, data };
@@ -81,7 +94,7 @@ export async function api<T = any>(url: string, init?: { method?: string; body?:
 
   if (canDedupe) {
     inflightGets.set(url, run);
-    run.finally(() => { inflightGets.delete(url); }).catch(() => {});
+    run.finally(() => { if (inflightGets.get(url) === run) inflightGets.delete(url); }).catch(() => {});
   }
   return run;
 }

@@ -6,6 +6,7 @@ import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, useUI } from '@/components/ui';
 import { api, getCached, useRefetchOnFocus } from '@/lib/client';
+import { useLive } from '@/lib/live';
 
 type U = { id: string; username: string; name: string; role: 'ADMIN' | 'ACCOUNTANT' | 'STAFF'; active: boolean };
 
@@ -19,6 +20,7 @@ export default function Staff() {
   const load = useCallback(async () => { const r = await api('/api/admin/staff'); if (r.ok) setUs(r.data); }, []);
   useEffect(() => { load(); }, [load]);
   useRefetchOnFocus(load);
+  useLive(load);
   const roleLabel = { ADMIN: t('Administrator', 'مدير'), ACCOUNTANT: t('Accountant', 'محاسب'), STAFF: t('Reception', 'استقبال') };
 
   async function save(e: React.FormEvent) {

@@ -4,7 +4,8 @@ import { ChevronLeft, ChevronRight, Delete, Download, Flashlight, FlashlightOff,
 import { useLang, LangToggle } from '@/components/Lang';
 import { DateRange } from '@/components/DateRange';
 import { Badge, BusyButton, Field, Skeleton, useUI } from '@/components/ui';
-import { api, money, payNo, riyadhToday } from '@/lib/client';
+import { api, clearApiCache, getCached, invalidateCache, money, payNo, riyadhToday } from '@/lib/client';
+import { useLive } from '@/lib/live';
 import { DeviceProvider, useDevice } from '@/lib/device';
 
 type Res = { status: 'APPROVED' | 'DECLINED'; amount: string; balanceAfter: string | null; guestName?: string; reason?: string; replay?: boolean; txId?: string; retryable?: boolean };
@@ -247,6 +248,7 @@ function Cashier() {
     if (c.status === 'PENDING') return;
     setChargeId(''); session.current = null; void dev.clear();
     if (c.status === 'PAID') {
+      invalidateCache('/api/cashier/'); // history and amount owed have changed
       setRes({ status: 'APPROVED', amount: c.amount, balanceAfter: null, guestName: c.guest, txId: c.txId }); setPhase('result'); beep(true);
     } else {
       setPhase('keypad');
@@ -311,14 +313,20 @@ function Cashier() {
   useEffect(() => {
     if (!chargeId) return;
     let live = true;
-    const i = setInterval(async () => {
+    let timer: ReturnType<typeof setTimeout>;
+    // Each check is scheduled after the previous answer, so a slow network never stacks requests.
+    const check = async () => {
       try {
         const r = await api<Charge>(`/api/terminal/charge/${chargeId}`, { noCache: true });
-        if (!live || session.current?.busy) return; // a scan or cancel is in charge now
-        if (r.ok) settleRef.current(r.data, false); else if (r.status === 401) setShop(null);
+        if (!live) return;
+        if (!session.current?.busy) { // otherwise a scan or cancel is in charge now
+          if (r.ok) settleRef.current(r.data, false); else if (r.status === 401) setShop(null);
+        }
       } catch { /* try again on the next tick */ }
-    }, 2000);
-    return () => { live = false; clearInterval(i); };
+      if (live) timer = setTimeout(check, 1000);
+    };
+    timer = setTimeout(check, 1000);
+    return () => { live = false; clearTimeout(timer); };
   }, [chargeId]);
 
   async function toggleTorch() {
@@ -345,12 +353,22 @@ function Cashier() {
   }
 
   const histQs = `from=${hf.from}&to=${hf.to}&status=${hf.status}&q=${encodeURIComponent(hf.q)}`;
+  const histUrl = `/api/cashier/history?${histQs}&page=${hf.page}`;
+  const histSeq = useRef(0);
   const loadHist = useCallback(async () => {
-    const r = await api<Hist>(`/api/cashier/history?${histQs}&page=${hf.page}`);
+    const seq = ++histSeq.current;
+    const r = await api<Hist>(histUrl);
+    if (seq !== histSeq.current) return; // a newer filter or refresh has taken over
     if (r.ok) setHist(r.data); else if (r.status === 401) setShop(null);
-  }, [histQs, hf.page]);
-  useEffect(() => { if (tab !== 'history') return; setHist(null); const h = setTimeout(loadHist, hf.q ? 300 : 0); return () => clearTimeout(h); }, [tab, loadHist, hf.q]);
-  useEffect(() => { if (tab === 'payments') { setPays(null); api<Pay>('/api/cashier/payments').then((r) => r.ok && setPays(r.data)); } }, [tab]);
+  }, [histUrl]);
+  const loadPays = useCallback(async () => {
+    const r = await api<Pay>('/api/cashier/payments');
+    if (r.ok) setPays(r.data); else if (r.status === 401) setShop(null);
+  }, []);
+  // Show what we already have at once, then refresh it. Skeletons only for something never loaded.
+  useEffect(() => { if (tab !== 'history') return; setHist(getCached<Hist>(histUrl)); const h = setTimeout(loadHist, hf.q ? 300 : 0); return () => clearTimeout(h); }, [tab, histUrl, loadHist, hf.q]);
+  useEffect(() => { if (tab !== 'payments') return; setPays(getCached<Pay>('/api/cashier/payments')); void loadPays(); }, [tab, loadPays]);
+  useLive(() => { if (tab === 'history') void loadHist(); if (tab === 'payments') void loadPays(); }, { scope: 'cashier', enabled: !!shop && tab !== 'pay' });
   const setFilter = (p: Partial<typeof hf>) => setHf((x) => ({ ...x, page: 1, ...p }));
 
   async function doLogin(e: React.FormEvent) {
@@ -358,7 +376,7 @@ function Cashier() {
     const r = await api<{ name: string; user: string | null; error?: string }>('/api/cashier/login', { body: { restaurantId: login.id, username: login.username, pin: login.pin, remember: login.remember } });
     setLoginBusy(false);
     if (!r.ok) return setErr(r.data.error ?? 'Error');
-    setShop(r.data.name); setWho(r.data.user); setHist(null); setLogin({ ...login, pin: '' });
+    clearApiCache(); setShop(r.data.name); setWho(r.data.user); setHist(null); setPays(null); setLogin({ ...login, pin: '' });
   }
   const key = (k: string) => setAmount((a) => {
     if (k === 'del') return a.slice(0, -1);
@@ -429,7 +447,7 @@ function Cashier() {
     <main className={`mx-auto flex min-h-[100dvh] flex-col gap-3 p-4 ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
       <header className="flex items-center justify-between rounded-2xl bg-ink p-3 text-white">
         <div className="flex items-center gap-2 font-bold"><span className="grid h-8 w-8 place-items-center rounded-lg border border-accent/60 bg-brand text-sm">{shop.slice(0, 1)}</span><span>{shop}{who && <span className="block text-xs font-normal text-white/60">{who}</span>}</span></div>
-        <div className="flex items-center gap-2"><LangToggle /><button aria-label="Sign out" className="rounded-lg p-2 hover:bg-white/10" onClick={async () => { await fetch('/api/cashier/me', { method: 'DELETE' }); setShop(null); }}><LogOut size={18} /></button></div>
+        <div className="flex items-center gap-2"><LangToggle /><button aria-label="Sign out" className="rounded-lg p-2 hover:bg-white/10" onClick={async () => { await fetch('/api/cashier/me', { method: 'DELETE' }); clearApiCache(); setHist(null); setPays(null); setShop(null); }}><LogOut size={18} /></button></div>
       </header>
       <nav className="grid grid-cols-3 gap-1 rounded-2xl bg-ink/5 p-1">
         {(['pay', 'history', 'payments'] as const).map((k) => <button key={k} onClick={() => { if (phase === 'pay') return; setTab(k); }} className={`rounded-xl py-2.5 text-sm font-semibold ${tab === k ? 'bg-white shadow-sm' : 'text-ink/60'}`}>{k === 'pay' ? t('Charge', 'تحصيل') : k === 'history' ? t('History', 'السجل') : t('Payments', 'المدفوعات')}</button>)}

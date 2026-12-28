@@ -8,6 +8,7 @@ import { Letterhead, Meta, type Issuer } from '@/components/Doc';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Skeleton, useUI } from '@/components/ui';
 import { api, invNo, money } from '@/lib/client';
+import { useLive } from '@/lib/live';
 
 type L = { at: string; guest: string; room: string; restaurant: string; kind: string; amount: string };
 type Inv = { id: string; issuer: Issuer; number: number; company: { name: string; email: string }; from: string; to: string; subtotal: string; vatPercent: string; vatAmount: string; total: string; status: 'ISSUED' | 'PAID' | 'VOID'; lines: L[]; note: string | null; issuedBy: string; createdAt: string; paidAt: string | null; paymentRef: string | null; voidReason: string | null };
@@ -20,6 +21,7 @@ export default function InvoiceDoc() {
   const [missing, setMissing] = useState(false);
   const load = useCallback(async () => { const r = await api(`/api/accounting/invoices/${id}`); r.ok ? setInv(r.data) : setMissing(true); }, [id]);
   useEffect(() => { load(); }, [load]);
+  useLive(load);
   const loc = lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB';
 
   async function pay() {

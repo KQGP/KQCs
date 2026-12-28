@@ -6,6 +6,7 @@ import { DataTable, type Col } from '@/components/DataTable';
 import { DateRange } from '@/components/DateRange';
 import { Badge, PageHeader } from '@/components/ui';
 import { api, getCached, riyadhToday } from '@/lib/client';
+import { useLive } from '@/lib/live';
 
 type L = { id: string; at: string; actor: string; role: string; action: string; target: string | null; details: Record<string, unknown> | null };
 type AuditRes = { rows: L[]; count: number; page: number; pages: number };
@@ -19,6 +20,8 @@ export default function Audit() {
   const url = `/api/admin/audit?from=${range.from}&to=${range.to}&q=${encodeURIComponent(q)}&page=${page}`;
   const [res, setRes] = useState<AuditRes | null>(() => getCached<AuditRes>(url));
   const firstRef = useRef(true);
+  const [live, setLive] = useState(0);
+  useLive(() => setLive((n) => n + 1));
 
   useEffect(() => {
     const cached = getCached<AuditRes>(url);
@@ -38,7 +41,7 @@ export default function Audit() {
     }
     void run();
     return () => ac.abort();
-  }, [url, q]);
+  }, [url, q, live]);
 
   const tone = (a: string) => (/cancel|stop|disable|delete|reverse|void/.test(a) ? 'bad' : /settlement|topup|issue|paid|resume|enable/.test(a) ? 'ok' : 'muted') as 'bad' | 'ok' | 'muted';
   const cols: Col<L>[] = [

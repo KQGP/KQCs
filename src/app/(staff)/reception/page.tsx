@@ -9,6 +9,7 @@ import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, Stat, useUI } from '@/components/ui';
 import { api, getCached, money, noLeadingZero, useRefetchOnFocus } from '@/lib/client';
+import { useLive } from '@/lib/live';
 
 type Co = { id: string; name: string };
 type W = { id: string; guestName: string; roomOrRef: string; company: string; balance: string; initial: string; status: string; stopReason: string | null; phone: string | null; email: string | null; expiresAt: string; phones: number };
@@ -64,6 +65,8 @@ export default function Hotel() {
     return () => { if (h) clearTimeout(h); clearInterval(i); abortRef.current?.abort(); };
   }, [listUrl, q, load]);
   useRefetchOnFocus(load);
+  // A payment, top-up or stop made elsewhere updates the list and the open record without reopening it.
+  useLive(() => { void load(); if (sel) void refreshRecord(sel.wallet.id); });
 
   // Sync the card display & NFC tag with the exact barcode shown on screen, and clear when closed or leaving the page.
   const shownKey = issued
@@ -115,6 +118,13 @@ export default function Hotel() {
     if (!r.ok) return toast(t('Could not open this record', 'تعذر فتح السجل'), 'bad');
     setSelQr(await QRCode.toDataURL(r.data.url, { width: 420, margin: 1 }));
     setSel(r.data);
+  }
+
+  async function refreshRecord(id: string) {
+    const r = await api<Detail>(`/api/passes/detail?id=${id}`, { noCache: true });
+    if (!r.ok) return;
+    const qr = await QRCode.toDataURL(r.data.url, { width: 420, margin: 1 });
+    setSel((cur) => { if (cur?.wallet.id !== id) return cur; setSelQr(qr); return r.data; }); // ignore if closed meanwhile
   }
 
   async function act(id: string, action: 'TOPUP' | 'EXTEND' | 'STOP' | 'RESUME' | 'CANCEL' | 'REPLACE_QR', name = '') {

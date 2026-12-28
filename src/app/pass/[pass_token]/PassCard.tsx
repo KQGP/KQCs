@@ -28,14 +28,19 @@ export default function PassCard({ token, qrValue, org, guest, company, room, wa
   }, [token]);
   useEffect(() => { QRCode.toDataURL(qrValue, { width: 720, margin: 2, errorCorrectionLevel: 'M' }).then(setQr); }, [qrValue]);
   useEffect(() => {
+    let busy = false;
     const poll = async () => {
-      if (document.visibilityState !== 'visible') return;
-      const r = await fetch(`/api/passes/${token}/state`, { cache: 'no-store' });
-      if (r.ok) setS(await r.json());
+      if (busy || document.visibilityState !== 'visible') return;
+      busy = true;
+      try {
+        const r = await fetch(`/api/passes/${token}/state`, { cache: 'no-store' });
+        if (r.ok) setS(await r.json());
+      } catch { /* offline: try again */ }
+      busy = false;
     };
     const onVisible = () => { if (document.visibilityState === 'visible') void poll(); };
     document.addEventListener('visibilitychange', onVisible);
-    const a = setInterval(poll, 20000), b = setInterval(() => tick((n) => n + 1), 30000);
+    const a = setInterval(poll, 4000), b = setInterval(() => tick((n) => n + 1), 30000);
     return () => { document.removeEventListener('visibilitychange', onVisible); clearInterval(a); clearInterval(b); };
   }, [token]);
   const dead = s.status !== 'ACTIVE';

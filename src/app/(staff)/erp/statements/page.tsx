@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Download, FilePlus2, Printer } from 'lucide-react';
 import { useLang } from '@/components/Lang';
@@ -8,6 +8,7 @@ import { Letterhead, Meta, type Issuer } from '@/components/Doc';
 import { DataTable, type Col } from '@/components/DataTable';
 import { BusyButton, Field, Modal, PageHeader, Skeleton, useUI } from '@/components/ui';
 import { api, getCached, money, payNo, riyadhToday, addDays } from '@/lib/client';
+import { useLive } from '@/lib/live';
 
 type Line = { id: string; at: string; guest: string; room: string; restaurant: string; kind: string; amount: string };
 type St = { kind: 'company' | 'restaurant'; entity: { name: string; sub: string }; from: string; to: string; issuer: Issuer; lines: Line[]; total: string; purchases: number; extras: any };
@@ -33,6 +34,9 @@ export default function Statements() {
     setSt(null);
     api(optsUrl).then((r) => r.ok && setOpts(r.data));
   }, [optsUrl]);
+  const [live, setLive] = useState(0);
+  useLive(() => setLive((n) => n + 1));
+  const shownUrl = useRef('');
   const qs = `kind=${kind}&id=${id}&from=${range.from}&to=${range.to}`;
   useEffect(() => {
     if (!id) return setSt(null);
@@ -40,12 +44,13 @@ export default function Statements() {
     const url = `/api/accounting/statement?${qs}`;
     const cached = getCached<St>(url);
     if (cached) setSt(cached);
-    setLoading(!cached);
+    setLoading(!cached && shownUrl.current !== url); // a live refresh updates quietly
+    shownUrl.current = url;
     api<St>(url, { signal: ac.signal })
       .then((r) => { if (ac.signal.aborted) return; setLoading(false); if (r.ok) setSt(r.data); else toast((r.data as any).error, 'bad'); })
       .catch(() => { if (!ac.signal.aborted) setLoading(false); });
     return () => ac.abort();
-  }, [qs]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [qs, live]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Only finished days can be invoiced.
   const yesterday = addDays(riyadhToday(), -1);

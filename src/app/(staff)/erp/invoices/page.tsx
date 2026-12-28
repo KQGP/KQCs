@@ -7,6 +7,7 @@ import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, Stat, useUI } from '@/components/ui';
 import { addDays, api, getCached, invNo, money, riyadhToday, useRefetchOnFocus } from '@/lib/client';
+import { useLive } from '@/lib/live';
 
 type I = { id: string; number: number; company: string; from: string; to: string; subtotal: string; vatPercent: string; vatAmount: string; total: string; status: 'ISSUED' | 'PAID' | 'VOID'; createdAt: string; paidAt: string | null };
 
@@ -23,6 +24,7 @@ export default function Invoices() {
   const load = useCallback(async () => { const r = await api('/api/accounting/invoices'); if (r.ok) setRows(r.data); }, []);
   useEffect(() => { load(); api('/api/companies?lite=1').then((r) => r.ok && setCos(r.data)); }, [load]);
   useRefetchOnFocus(load);
+  useLive(load);
 
   // Live invoice preview before creating (reuses cached/fast statement endpoint).
   useEffect(() => {

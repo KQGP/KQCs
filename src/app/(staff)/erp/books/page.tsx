@@ -7,6 +7,7 @@ import { DataTable, type Col } from '@/components/DataTable';
 import { DateRange } from '@/components/DateRange';
 import { Badge, BusyButton, Field, Modal, PageHeader, Skeleton, useUI } from '@/components/ui';
 import { addDays, api, money, riyadhToday } from '@/lib/client';
+import { useLive } from '@/lib/live';
 
 type Acc = { code: string; name_en: string; name_ar: string; type: string; control: boolean };
 type Amt = Acc & { amount: string; debit: string; credit: string };
@@ -39,6 +40,7 @@ export default function Books() {
     setLoaded({ url, data: r.data }); setMeta({ accounts: r.data.accounts, lockDate: r.data.lockDate });
   }, [url, toast]);
   useEffect(() => { load(); }, [load]);
+  useLive(load);
 
   const name = (code: string) => { const a = meta.accounts.find((x) => x.code === code); return a ? `${code} · ${lang === 'ar' ? a.name_ar : a.name_en}` : code; };
   async function send(body: Record<string, unknown>, done: string) {

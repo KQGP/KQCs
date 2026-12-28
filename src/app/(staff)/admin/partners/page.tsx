@@ -8,6 +8,7 @@ import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, useUI } from '@/components/ui';
 import { api, getCached, money, useRefetchOnFocus } from '@/lib/client';
+import { useLive } from '@/lib/live';
 
 type R = { id: string; code: string | null; name: string; kind: Kind; archived: boolean; active: boolean; payable: string; used: boolean; users: number };
 const KINDS = ['RESTAURANT', 'GROCERY', 'FUEL', 'OTHER'] as const;
@@ -29,6 +30,7 @@ export default function Restaurants() {
   const arch = useArchive('merchant', load);
   useEffect(() => { load(); }, [load]);
   useRefetchOnFocus(load);
+  useLive(load);
 
   async function save(e: React.FormEvent) {
     e.preventDefault(); if (!form) return; setBusy(true);

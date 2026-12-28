@@ -6,6 +6,7 @@ import { DataTable, type Col } from '@/components/DataTable';
 import { DateRange } from '@/components/DateRange';
 import { Badge, PageHeader, Stat } from '@/components/ui';
 import { api, getCached, money, riyadhToday, setCached, useRefetchOnFocus } from '@/lib/client';
+import { useLive } from '@/lib/live';
 
 type Opt = { id: string; name: string };
 type Row = { id: string; at: string; type: string; status: string; amount: string; guest: string; room: string; company: string; restaurant: string; actor: string; note: string; reversed: boolean };
@@ -26,12 +27,12 @@ export default function Ledger() {
   const abortRef = useRef<AbortController | null>(null);
   const firstRef = useRef(true);
 
-  const load = useCallback(async (url: string, withFilters: boolean) => {
+  const load = useCallback(async (url: string, withFilters: boolean, quiet = false) => {
     abortRef.current?.abort();
     const ac = new AbortController();
     abortRef.current = ac;
     setErr(false);
-    setLoading(true);
+    if (!quiet) setLoading(true); // a live refresh updates without dimming the page
     try {
       const fetchUrl = withFilters ? `${url}&filters=1` : url;
       const r = await api<Res>(fetchUrl, { signal: ac.signal, noCache: withFilters });
@@ -69,6 +70,7 @@ export default function Ledger() {
   }, [reqUrl, f.q, load]);
 
   useRefetchOnFocus(() => { void load(reqUrl, false); });
+  useLive(() => { void load(reqUrl, false, true); });
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, page: 1, ...p }));
 
   const typeLabel = (x: string) => ({ ISSUANCE: t('Credit issued', 'رصيد مُصدر'), REDEMPTION: t('Purchase', 'عملية شراء'), REVERSAL: t('Cancellation', 'إلغاء'), EXPIRY_VOID: t('Expired / cancelled', 'منتهٍ / ملغى') } as Record<string, string>)[x] ?? x;

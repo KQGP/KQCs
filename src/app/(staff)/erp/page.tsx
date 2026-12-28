@@ -5,6 +5,7 @@ import { useLang } from '@/components/Lang';
 import { DateRange } from '@/components/DateRange';
 import { PageHeader, Skeleton, Stat } from '@/components/ui';
 import { api, getCached, money, riyadhToday, useRefetchOnFocus } from '@/lib/client';
+import { useLive } from '@/lib/live';
 
 type O = {
   passesIssued: number; issued: number; consumed: number; purchases: number; reversed: number; voided: number;
@@ -72,6 +73,7 @@ export default function Overview() {
     return () => abortRef.current?.abort();
   }, [load]);
   useRefetchOnFocus(() => { void load(false); });
+  useLive(() => { void load(false); });
   const v = (n: number | undefined) => (o && n !== undefined ? money(n) : null);
   const unspentHint = o
     ? (o.pausedCredit > 0

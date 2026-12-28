@@ -7,6 +7,7 @@ import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, useUI } from '@/components/ui';
 import { api, getCached, money, noLeadingZero, useRefetchOnFocus } from '@/lib/client';
+import { useLive } from '@/lib/live';
 
 type C = { id: string; name: string; contactEmail: string; creditLimit: string; outstanding: string; active: boolean; passes: number; liveCards: number; stoppedByCompany: number; hasInvoices: boolean; archived: boolean };
 
@@ -23,6 +24,7 @@ export default function Companies() {
   const arch = useArchive('company', load);
   useEffect(() => { load(); }, [load]);
   useRefetchOnFocus(load);
+  useLive(load);
 
   async function save(e: React.FormEvent) {
     e.preventDefault(); if (!form) return; setBusy(true);
