@@ -87,7 +87,7 @@ export default function Ledger() {
 
   return (
     <>
-      <PageHeader title={t('Transactions & review', 'العمليات والمراجعة')} subtitle={t('Review meal and coupon activity, search records, and check totals.', 'راجع عمليات الوجبات والقسائم وابحث في السجلات وتحقق من الإجماليات.')} actions={<a className="btn-ghost" href={`/api/accounting/ledger?${qs('&format=csv')}`}><Download size={16} />CSV</a>} />
+      <PageHeader title={t('Transactions', 'العمليات')} subtitle={t('Every credit issued, purchase, cancellation and expiry. Filter, search and export.', 'كل رصيد مُصدر وعملية شراء وإلغاء وانتهاء. فلترة وبحث وتصدير.')} actions={<a className="btn-ghost" href={`/api/accounting/ledger?${qs('&format=csv')}`}><Download size={16} />CSV</a>} />
       <DateRange from={f.from} to={f.to} onChange={(from, to) => set({ from, to })} />
       <div className="no-print grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
         <select className="input" aria-label="Type" value={f.type} onChange={(e) => set({ type: e.target.value })}>
