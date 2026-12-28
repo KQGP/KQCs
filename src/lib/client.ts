@@ -45,12 +45,14 @@ export function clearApiCache() {
 
 function autoInvalidate(url: string) {
   if (url.startsWith('/api/auth/logout')) return clearApiCache();
-  if (url.startsWith('/api/passes/')) return invalidateCache('/api/passes/', '/api/accounts', '/api/companies', '/api/admin/audit');
-  if (url.startsWith('/api/companies')) return invalidateCache('/api/companies', '/api/passes/', '/api/accounts', '/api/admin/audit');
-  if (url.startsWith('/api/accounts')) return invalidateCache('/api/accounts', '/api/admin/audit');
-  if (url.startsWith('/api/admin/restaurants')) return invalidateCache('/api/admin/restaurants', '/api/accounts', '/api/admin/audit');
+  if (url.startsWith('/api/passes/')) return invalidateCache('/api/passes/', '/api/accounting/overview', '/api/accounting/ledger', '/api/accounting/statement', '/api/companies', '/api/admin/audit');
+  if (url.startsWith('/api/companies')) return invalidateCache('/api/companies', '/api/passes/', '/api/accounting/', '/api/admin/audit');
+  if (url.startsWith('/api/accounting/invoices')) return invalidateCache('/api/accounting/', '/api/companies', '/api/admin/audit');
+  if (url.startsWith('/api/accounting/settle')) return invalidateCache('/api/accounting/', '/api/admin/restaurants', '/api/cashier/payments', '/api/admin/audit');
+  if (url.startsWith('/api/admin/restaurants')) return invalidateCache('/api/admin/restaurants', '/api/accounting/', '/api/admin/audit');
   if (url.startsWith('/api/admin/staff')) return invalidateCache('/api/admin/staff', '/api/admin/audit');
-  if (url === '/api/redeem' || url.startsWith('/api/cashier/undo')) return invalidateCache('/api/cashier/', '/api/accounts', '/api/passes/');
+  if (url.startsWith('/api/admin/archive')) return invalidateCache('/api/companies', '/api/admin/restaurants', '/api/accounting/', '/api/admin/audit');
+  if (url === '/api/redeem' || url.startsWith('/api/cashier/undo')) return invalidateCache('/api/cashier/', '/api/accounting/', '/api/passes/');
   invalidateCache(url.split('?')[0]);
 }
 
@@ -100,6 +102,8 @@ export async function api<T = any>(url: string, init?: { method?: string; body?:
 export const riyadhToday = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
 export const addDays = (d: string, n: number) => new Date(new Date(d + 'T00:00:00Z').getTime() + n * 86400_000).toISOString().slice(0, 10);
 export const money = (v: number | string) => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const invNo = (n: number) => `INV-${String(n).padStart(5, '0')}`;
+export const payNo = (n: number) => `PAY-${String(n).padStart(5, '0')}`;
 
 /** Re-load data when the user comes back to the tab, throttled so visibilitychange + focus don't fire twice. */
 export function useRefetchOnFocus(load: () => void, minGapMs = 1500) {

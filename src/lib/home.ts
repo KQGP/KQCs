@@ -6,7 +6,7 @@ import { cashierGuard, getSession } from './auth';
  */
 export async function signedInHome(includeCashier = true): Promise<string | null> {
   const s = await getSession();
-  if (s) return s.role === 'ACCOUNTANT' ? '/accounts' : '/reception';
+  if (s) return s.role === 'ACCOUNTANT' ? '/erp' : '/reception';
   if (includeCashier && (await cashierGuard()).r) return '/cashier';
   return null;
 }

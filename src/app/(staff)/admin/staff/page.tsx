@@ -64,7 +64,7 @@ export default function Staff() {
     <>
       <PageHeader title={t('Staff accounts', 'حسابات الموظفين')} subtitle={t('Everyone signs in with their own account, and every action is logged under their name.', 'يدخل كل موظف بحسابه الخاص وتُسجل كل عملية باسمه.')} actions={<button className="btn" onClick={() => setForm({ name: '', username: '', password: '', role: 'STAFF' })}><Plus size={16} />{t('Add staff', 'إضافة موظف')}</button>} />
       <div className="grid gap-3 sm:grid-cols-3">
-        {([['ADMIN', t('Everything: reception, accounts, partners, companies, staff and the audit log.', 'كل شيء: الاستقبال والحسابات والشركاء والشركات والموظفون وسجل العمليات.')], ['ACCOUNTANT', t('Accounts only: balances, statements and registering payments.', 'الحسابات فقط: الأرصدة وكشوف الحساب وتسجيل الدفعات.')], ['STAFF', t('Reception only: issue coupons, top up, stop or cancel coupons, replace QR.', 'الاستقبال فقط: إصدار القسائم والشحن والإيقاف والإلغاء واستبدال الرمز.')]] as const).map(([r, d]) => (
+        {([['ADMIN', t('Everything: reception, accounting, partners, companies, staff and the audit log.', 'كل شيء: الاستقبال والمحاسبة والشركاء والشركات والموظفون وسجل العمليات.')], ['ACCOUNTANT', t('Accounting only: overview, ledger, statements, invoices and payouts.', 'المحاسبة فقط: النظرة العامة والدفتر والكشوف والفواتير والمدفوعات.')], ['STAFF', t('Reception only: issue coupons, top up, stop or cancel coupons, replace QR.', 'الاستقبال فقط: إصدار القسائم والشحن والإيقاف والإلغاء واستبدال الرمز.')]] as const).map(([r, d]) => (
           <div key={r} className="card !p-4"><Badge tone="brand">{roleLabel[r]}</Badge><p className="mt-2 text-sm text-ink/70">{d}</p></div>
         ))}
       </div>

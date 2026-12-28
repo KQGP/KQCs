@@ -8,7 +8,7 @@ import { clearFailures, isBlocked, recordFailure } from '@/lib/throttle';
 import { ownerPassword } from '@/lib/brand';
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest();
-const HOME = { ADMIN: '/reception', ACCOUNTANT: '/accounts', STAFF: '/reception' } as const;
+const HOME = { ADMIN: '/reception', ACCOUNTANT: '/erp', STAFF: '/reception' } as const;
 
 export async function POST(req: Request) {
   if (!process.env.JWT_SECRET) return NextResponse.json({ error: 'Server is missing JWT_SECRET' }, { status: 500 });

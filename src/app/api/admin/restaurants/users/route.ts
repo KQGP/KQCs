@@ -35,6 +35,7 @@ export async function POST(req: Request) {
     checkPassword(password);
     const partner = UUID.test(String(b.partnerId)) ? await prisma.restaurant.findUnique({ where: { id: String(b.partnerId) } }) : null;
     if (!partner) throw new Error('Partner not found');
+    if (partner.archivedAt) throw new Error('This partner is archived. Ask the owner to restore it first.');
     if (await prisma.partnerUser.findUnique({ where: { restaurantId_username: { restaurantId: partner.id, username } } })) throw new Error('That username is already used by this partner');
     await prisma.partnerUser.create({ data: { restaurantId: partner.id, username, name, passwordHash: await bcrypt.hash(password, 10) } });
     await audit(g.s, 'partner_user.create', `${name} (${username}) · ${partner.name}`);

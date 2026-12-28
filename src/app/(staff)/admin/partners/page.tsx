@@ -1,14 +1,16 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { Copy, KeyRound, Pencil, Plus, Power, Trash2, Users } from 'lucide-react';
+import { Archive, ArchiveRestore, Copy, KeyRound, Pencil, Plus, Power, Trash2, Users } from 'lucide-react';
 import { PartnerUsers } from '@/components/PartnerUsers';
+import { useArchive } from '@/components/useArchive';
+import { useMe } from '@/components/AppShell';
 import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, useUI } from '@/components/ui';
-import { api, getCached, useRefetchOnFocus } from '@/lib/client';
+import { api, getCached, money, useRefetchOnFocus } from '@/lib/client';
 import { useLive } from '@/lib/live';
 
-type R = { id: string; code: string | null; name: string; kind: Kind; active: boolean; used: boolean; users: number };
+type R = { id: string; code: string | null; name: string; kind: Kind; archived: boolean; active: boolean; payable: string; used: boolean; users: number };
 const KINDS = ['RESTAURANT', 'GROCERY', 'FUEL', 'OTHER'] as const;
 type Kind = (typeof KINDS)[number];
 const kindLabel = (k: Kind, t: (a: string, b: string) => string) => ({ RESTAURANT: t('Restaurant', 'مطعم'), GROCERY: t('Grocery store', 'بقالة'), FUEL: t('Fuel station', 'محطة وقود'), OTHER: t('Other', 'أخرى') })[k];
@@ -19,10 +21,13 @@ export default function Restaurants() {
   const { confirm, prompt, toast } = useUI();
   const [rs, setRs] = useState<R[] | null>(() => getCached<R[]>('/api/admin/restaurants'));
   const [form, setForm] = useState<{ id?: string; name: string; code: string; pin: string; kind: Kind } | null>(null);
+  const owner = !!useMe()?.owner;
   const [usersOf, setUsersOf] = useState<R | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   const [created, setCreated] = useState<{ name: string; code: string; pin: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => { const r = await api('/api/admin/restaurants'); if (r.ok) setRs(r.data); }, []);
+  const arch = useArchive('merchant', load);
   useEffect(() => { load(); }, [load]);
   useRefetchOnFocus(load);
   useLive(load);
@@ -59,20 +64,23 @@ export default function Restaurants() {
     { header: t('Partner', 'الشريك'), primary: true, cell: (r) => <span className="font-semibold">{r.name}</span> },
     { header: t('Type', 'النوع'), cell: (r) => <Badge tone="brand">{kindLabel(r.kind, t)}</Badge> },
     { header: t('Sign-in ID', 'رقم الدخول'), cell: (r) => <span className="font-mono" dir="ltr">{r.code ?? '—'}</span> },
-    { header: t('Status', 'الحالة'), cell: (r) => <Badge tone={r.active ? 'ok' : 'bad'}>{r.active ? t('Active', 'نشط') : t('Disabled', 'معطل')}</Badge> },
+    { header: t('Status', 'الحالة'), cell: (r) => <Badge tone={r.archived ? 'muted' : r.active ? 'ok' : 'bad'}>{r.archived ? t('Archived', 'مؤرشف') : r.active ? t('Active', 'نشط') : t('Disabled', 'معطل')}</Badge> },
+    { header: t('Amount owed', 'المبلغ المستحق'), cell: (r) => <b className="tabular-nums">{money(r.payable)} SAR</b> },
     { header: '', actions: true, cell: (r) => (<>
+      {r.archived ? (owner && <button className="btn-ghost btn-sm" onClick={() => arch.restore(r)}><ArchiveRestore size={13} />{t('Restore', 'استعادة')}</button>) : (<>
       <button className="btn-ghost btn-sm" onClick={() => setForm({ id: r.id, name: r.name, code: r.code ?? '', pin: '', kind: r.kind })}><Pencil size={13} />{t('Edit', 'تعديل')}</button>
       <button className="btn-ghost btn-sm" onClick={() => setUsersOf(r)}><Users size={13} />{t('Users', 'المستخدمون')}{r.users > 0 && ` (${r.users})`}</button>
       <button className="btn-ghost btn-sm" onClick={() => resetPin(r)}><KeyRound size={13} />{t('Password', 'كلمة المرور')}</button>
       <button className="btn-ghost btn-sm" onClick={() => toggle(r)}><Power size={13} />{r.active ? t('Disable', 'تعطيل') : t('Enable', 'تفعيل')}</button>
-      {!r.used && <button className="btn-danger btn-sm" aria-label="Delete" onClick={() => remove(r)}><Trash2 size={13} /></button>}
+      {owner && <button className="btn-ghost btn-sm" onClick={() => arch.archive(r)}><Archive size={13} />{t('Archive', 'أرشفة')}</button>}</>)}
+      {!r.used && !r.archived && <button className="btn-danger btn-sm" aria-label="Delete" onClick={() => remove(r)}><Trash2 size={13} /></button>}
     </>) }
   ];
 
   return (
     <>
-      <PageHeader title={t('Partners', 'الشركاء')} subtitle={t('Partners (restaurants, grocery stores, fuel stations…) and their cashier sign-ins.', 'الشركاء (مطاعم، بقالات، محطات وقود…) وحسابات الكاشير.')} actions={<><button className="btn" onClick={() => setForm({ name: '', code: '', pin: '', kind: 'RESTAURANT' })}><Plus size={16} />{t('Add partner', 'إضافة شريك')}</button></>} />
-      <div className="card !p-0"><DataTable rows={rs} cols={cols} rowKey={(r) => r.id} rowClass={(r) => (r.active ? '' : 'opacity-60')} empty={t('No partners yet.', 'لا يوجد شركاء بعد.')} /></div>
+      <PageHeader title={t('Partners', 'الشركاء')} subtitle={t('Partners (restaurants, grocery stores, fuel stations…) and their cashier sign-ins.', 'الشركاء (مطاعم، بقالات، محطات وقود…) وحسابات الكاشير.')} actions={<><button className="btn-ghost" onClick={() => setShowArchived((v) => !v)}>{showArchived ? t('Hide archived', 'إخفاء المؤرشف') : `${t('Show archived', 'عرض المؤرشف')}${rs ? ` (${rs.filter((x) => x.archived).length})` : ''}`}</button><button className="btn" onClick={() => setForm({ name: '', code: '', pin: '', kind: 'RESTAURANT' })}><Plus size={16} />{t('Add partner', 'إضافة شريك')}</button></>} />
+      <div className="card !p-0"><DataTable rows={rs ? rs.filter((r) => showArchived || !r.archived) : null} cols={cols} rowKey={(r) => r.id} rowClass={(r) => (r.active && !r.archived ? '' : 'opacity-60')} empty={t('No partners yet.', 'لا يوجد شركاء بعد.')} /></div>
 
       {form && (
         <Modal title={form.id ? t('Edit partner', 'تعديل الشريك') : t('Add partner', 'إضافة شريك')} onClose={() => setForm(null)}>
@@ -99,6 +107,7 @@ export default function Restaurants() {
         </Modal>
       )}
       {usersOf && <PartnerUsers partner={usersOf} onClose={() => { setUsersOf(null); load(); }} />}
+      {arch.dialog}
     </>
   );
 }
