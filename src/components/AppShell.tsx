@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Banknote, BedDouble, BookOpen, Building2, FileText, KeyRound, LayoutDashboard, List, LogOut, Menu, Receipt, ScrollText, Store, Users, X, type LucideIcon } from 'lucide-react';
+import { BedDouble, Building2, KeyRound, LayoutDashboard, List, LogOut, Menu, ScrollText, Store, Users, X, type LucideIcon } from 'lucide-react';
 import { useLang } from './Lang';
 import DeviceChip from './DeviceChip';
 import { api, clearApiCache } from '@/lib/client';
@@ -14,7 +14,7 @@ type Item = { href: string; label: string; Icon: LucideIcon };
 /** Each section has its own colour (RGB); it drives `brand` for everything on that page. */
 const HUES: Record<string, string> = {
   '/guests': '14 116 144',
-  '/reception': '91 61 245', '/erp': '29 90 216', '/erp/books': '161 98 7', '/erp/ledger': '15 118 110', '/erp/statements': '126 46 190', '/erp/invoices': '190 24 93', '/erp/payouts': '21 128 61',
+  '/reception': '91 61 245', '/erp': '29 90 216', '/erp/ledger': '15 118 110',
   '/admin/partners': '194 65 12', '/admin/companies': '3 105 161', '/admin/staff': '162 28 175', '/admin/audit': '71 85 105'
 };
 
@@ -32,10 +32,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   const groups: { label: string; roles: Role[]; items: Item[] }[] = [
     { label: t('Front desk', 'المكتب الأمامي'), roles: ['ADMIN', 'STAFF'], items: [{ href: '/reception', label: t('Reception', 'الاستقبال'), Icon: BedDouble }, { href: '/guests', label: t('Guests', 'سجل الضيوف'), Icon: Users }] },
-    { label: t('Accounting', 'المحاسبة'), roles: ['ADMIN', 'ACCOUNTANT'], items: [
-      { href: '/erp', label: t('Overview', 'نظرة عامة'), Icon: LayoutDashboard }, { href: '/erp/books', label: t('Books', 'الدفاتر'), Icon: BookOpen }, { href: '/erp/ledger', label: t('Transactions', 'العمليات'), Icon: List },
-      { href: '/erp/statements', label: t('Statements', 'كشوف الحساب'), Icon: FileText }, { href: '/erp/invoices', label: t('Invoices', 'الفواتير'), Icon: Receipt },
-      { href: '/erp/payouts', label: t('Partner payouts', 'مستحقات الشركاء'), Icon: Banknote }
+    { label: t('Meal operations', 'عمليات الوجبات'), roles: ['ADMIN', 'ACCOUNTANT'], items: [
+      { href: '/erp', label: t('Meal totals', 'إجماليات الوجبات'), Icon: LayoutDashboard },
+      { href: '/erp/ledger', label: t('Transactions & review', 'العمليات والمراجعة'), Icon: List }
     ] },
     { label: t('Administration', 'الإدارة'), roles: ['ADMIN'], items: [
       { href: '/admin/partners', label: t('Partners', 'الشركاء'), Icon: Store }, { href: '/admin/companies', label: t('Companies', 'الشركات'), Icon: Building2 },

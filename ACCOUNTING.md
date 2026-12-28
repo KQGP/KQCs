@@ -1,26 +1,15 @@
-# Accounting in KQCs
+# Financial scope in KQCS
 
-## New installation
-Run `database.sql` once on an empty database. Then post an opening entry for your bank balance (Books → Manual entry: debit 1000 Bank, credit 3000 Owner capital) and open **Books → Checks**.
+KQCS is the operational system for coupons and meals. The company's ERP is the only official accounting system. KQCS does not provide a general ledger, accounting close, tax accounting, bank reconciliation, financial statements, or ERP posting workflow.
 
-## When entries are posted
-| Event | Debit | Credit |
-|---|---|---|
-| Purchase at a partner | 1150 Unbilled receivables | 2000 Partner payables |
-| Purchase reversed | 2000 | 1150 |
-| Invoice to a company | 1100 Receivables | 1150 |
-| Invoice paid | 1000 Bank | 1100 |
-| Payout to a partner | 2000 | 1000 |
-| Void / mark unpaid | the original entry, mirrored | |
+## Keep in KQCS
 
-Issuing, topping up and expiring coupons post nothing, because companies are billed for what is spent, not for what is issued.
+- Review and inspect meal/coupon transactions using the existing Transactions & review screen.
+- Show simple operational totals: meal consumption, coupon credit issued, outstanding partner amounts, and unused guest credit.
+- Keep the underlying transaction history so operational balances can be explained and checked.
 
-## Rules
-- Entries are never edited or deleted. Corrections are new, mirrored entries.
-- Accounts 1100, 1150 and 2000 are written only by the system, so they always match invoices and partner balances.
-- Entry numbers are consecutive. An administrator can close the books up to any past day.
-- Dates are Riyadh calendar days.
+## Leave to the ERP
 
-## Not covered
-- **Tax**: no tax is charged or recorded. If the business is VAT-registered, this needs to change before invoicing.
-- Partial invoice payments, bank reconciliation and year-end closing entries (the balance sheet shows accumulated earnings as one line).
+Invoices, payments, partner settlement accounting, journals, chart of accounts, receivables/payables accounting, tax, bank reconciliation, period closing, and financial reporting belong in the company's ERP.
+
+KQCS does not export or post financial data to the ERP. If a summary is needed, use the totals displayed in KQCS and enter/import them according to the ERP team's process.
