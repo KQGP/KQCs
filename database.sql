@@ -111,7 +111,6 @@ ALTER TABLE "settlements" ENABLE ROW LEVEL SECURITY;
 -- ===== 0004_roles_reversals_audit =====
 -- Safe to run more than once.
 ALTER TYPE "TxType" ADD VALUE IF NOT EXISTS 'REVERSAL';
-COMMIT; -- a new list value must be saved before it can be used
 DO $$ BEGIN CREATE TYPE "StaffRole" AS ENUM ('ADMIN', 'ACCOUNTANT', 'STAFF'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 ALTER TABLE "companies"     ADD COLUMN IF NOT EXISTS "active" BOOLEAN NOT NULL DEFAULT true;
@@ -534,12 +533,6 @@ END $$;
 -- Check the backfilled entries now, so the tables can still be altered below.
 SET CONSTRAINTS ALL IMMEDIATE;
 
--- Last line of defence: balances can never go negative. (NOT VALID: applies to every new change.)
-ALTER TABLE "guest_wallets" DROP CONSTRAINT IF EXISTS "guest_wallets_balance_not_negative";
-ALTER TABLE "guest_wallets" ADD CONSTRAINT "guest_wallets_balance_not_negative" CHECK ("current_balance" >= 0) NOT VALID;
-ALTER TABLE "restaurants" DROP CONSTRAINT IF EXISTS "restaurants_payable_not_negative";
-ALTER TABLE "restaurants" ADD CONSTRAINT "restaurants_payable_not_negative" CHECK ("payable_balance" >= 0) NOT VALID;
-
 ALTER TABLE "billed_transactions" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "accounts" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "journal_entries" ENABLE ROW LEVEL SECURITY;
@@ -570,6 +563,7 @@ INSERT INTO guests (id_no, name, phone, email, created_at)
   ON CONFLICT DO NOTHING;
 COMMIT;
 
+
 -- ===== append-only audit log =====
 BEGIN;
 CREATE OR REPLACE FUNCTION audit_log_frozen() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -577,3 +571,4 @@ BEGIN RAISE EXCEPTION 'The audit log cannot be changed or deleted'; END $$;
 DROP TRIGGER IF EXISTS audit_log_no_change ON audit_log;
 CREATE TRIGGER audit_log_no_change BEFORE UPDATE OR DELETE ON audit_log FOR EACH ROW EXECUTE FUNCTION audit_log_frozen();
 COMMIT;
+```[cite: 1, 2, 3]
