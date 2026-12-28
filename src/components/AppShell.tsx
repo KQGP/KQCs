@@ -31,8 +31,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => setOpen(false), [path]);
 
   const groups: { label: string; roles: Role[]; items: Item[] }[] = [
-    { label: t('Front desk', 'المكتب الأمامي'), roles: ['ADMIN', 'STAFF'], items: [{ href: '/reception', label: t('Reception', 'الاستقبال'), Icon: BedDouble }] },
-    { label: t('Records', 'السجلات'), roles: ['ADMIN', 'STAFF', 'ACCOUNTANT'], items: [{ href: '/guests', label: t('Guests', 'سجل الضيوف'), Icon: Users }] },
+    { label: t('Front desk', 'المكتب الأمامي'), roles: ['ADMIN', 'STAFF'], items: [{ href: '/reception', label: t('Reception', 'الاستقبال'), Icon: BedDouble }, { href: '/guests', label: t('Guests', 'سجل الضيوف'), Icon: Users }] },
     { label: t('Accounting', 'المحاسبة'), roles: ['ADMIN', 'ACCOUNTANT'], items: [
       { href: '/erp', label: t('Overview', 'نظرة عامة'), Icon: LayoutDashboard }, { href: '/erp/books', label: t('Books', 'الدفاتر'), Icon: BookOpen }, { href: '/erp/ledger', label: t('Transactions', 'العمليات'), Icon: List },
       { href: '/erp/statements', label: t('Statements', 'كشوف الحساب'), Icon: FileText }, { href: '/erp/invoices', label: t('Invoices', 'الفواتير'), Icon: Receipt },

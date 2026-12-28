@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/client';
 import { useLang } from './Lang';
 
-export type Guest = { idNo: string; name: string; phone: string | null; email: string | null; note: string | null; cards: number; lastAt: string | null };
+export type Guest = { idNo: string; name: string; phone: string | null; email: string | null; note: string | null; cards: number; lastAt: string | null; company?: string | null };
 
 function useGuests(q: string, on: boolean) {
   const [rows, setRows] = useState<Guest[]>([]);
