@@ -1,15 +1,13 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { Archive, ArchiveRestore, Pencil, Plus, Power, Trash2 } from 'lucide-react';
-import { useArchive } from '@/components/useArchive';
-import { useMe } from '@/components/AppShell';
+import { Pencil, Plus, Power, Trash2 } from 'lucide-react';
 import { useLang } from '@/components/Lang';
 import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, useUI } from '@/components/ui';
 import { api, getCached, money, noLeadingZero, useRefetchOnFocus } from '@/lib/client';
 import { useLive } from '@/lib/live';
 
-type C = { id: string; name: string; contactEmail: string; creditLimit: string; outstanding: string; active: boolean; passes: number; liveCards: number; stoppedByCompany: number; hasInvoices: boolean; archived: boolean };
+type C = { id: string; name: string; contactEmail: string; creditLimit: string; outstanding: string; active: boolean; passes: number; liveCards: number; stoppedByCompany: number };
 
 export default function Companies() {
   const { t } = useLang();
@@ -18,10 +16,7 @@ export default function Companies() {
   const [form, setForm] = useState<{ id?: string; name: string; contactEmail: string; creditLimit: string } | null>(null);
   const [choice, setChoice] = useState<{ c: C; stop: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const owner = !!useMe()?.owner;
-  const [showArchived, setShowArchived] = useState(false);
   const load = useCallback(async () => { const r = await api('/api/companies'); if (r.ok) setCs(r.data); }, []);
-  const arch = useArchive('company', load);
   useEffect(() => { load(); }, [load]);
   useRefetchOnFocus(load);
   useLive(load);
@@ -56,19 +51,18 @@ export default function Companies() {
     { header: t('Credit limit', 'حد الائتمان'), cell: (c) => <span className="tabular-nums">{Number(c.creditLimit) > 0 ? money(c.creditLimit) : t('No limit', 'بدون حد')}</span> },
     { header: t('Unspent credit', 'رصيد غير مستخدم'), cell: (c) => <b className="tabular-nums">{money(c.outstanding)}</b> },
     { header: t('Live coupons', 'قسائم فعالة'), cell: (c) => <span className="tabular-nums">{c.liveCards}{c.stoppedByCompany > 0 && <span className="ms-1 text-xs text-warn">(+{c.stoppedByCompany} {t('stopped', 'موقوفة')})</span>}</span> },
-    { header: t('Status', 'الحالة'), cell: (c) => <Badge tone={c.archived ? 'muted' : c.active ? 'ok' : 'bad'}>{c.archived ? t('Archived', 'مؤرشفة') : c.active ? t('Active', 'نشطة') : t('Disabled', 'معطلة')}</Badge> },
-    { header: '', actions: true, cell: (c) => c.archived ? (owner ? <button className="btn-ghost btn-sm" onClick={() => arch.restore(c)}><ArchiveRestore size={13} />{t('Restore', 'استعادة')}</button> : null) : (<>
+    { header: t('Status', 'الحالة'), cell: (c) => <Badge tone={c.active ? 'ok' : 'bad'}>{c.active ? t('Active', 'نشطة') : t('Disabled', 'معطلة')}</Badge> },
+    { header: '', actions: true, cell: (c) => (<>
       <button className="btn-ghost btn-sm" onClick={() => setForm({ id: c.id, name: c.name, contactEmail: c.contactEmail, creditLimit: Number(c.creditLimit) > 0 ? c.creditLimit : '' })}><Pencil size={13} />{t('Edit', 'تعديل')}</button>
       <button className="btn-ghost btn-sm" onClick={() => setChoice({ c, stop: c.active ? false : c.stoppedByCompany > 0 })}><Power size={13} />{c.active ? t('Disable', 'تعطيل') : t('Enable', 'تفعيل')}</button>
-      {owner && <button className="btn-ghost btn-sm" onClick={() => arch.archive(c)}><Archive size={13} />{t('Archive', 'أرشفة')}</button>}
-      {c.passes === 0 && !c.hasInvoices && <button className="btn-danger btn-sm" aria-label="Delete" onClick={() => remove(c)}><Trash2 size={13} /></button>}
+      {c.passes === 0 && <button className="btn-danger btn-sm" aria-label="Delete" onClick={() => remove(c)}><Trash2 size={13} /></button>}
     </>) }
   ];
 
   return (
     <>
-      <PageHeader title={t('Companies', 'الشركات')} subtitle={t('Client companies that guests are issued credit under. Reception picks from this list.', 'الشركات العميلة التي تُصدر القسائم باسمها. يختار الاستقبال من هذه القائمة.')} actions={<><button className="btn-ghost" onClick={() => setShowArchived((v) => !v)}>{showArchived ? t('Hide archived', 'إخفاء المؤرشف') : `${t('Show archived', 'عرض المؤرشف')}${cs ? ` (${cs.filter((x) => x.archived).length})` : ''}`}</button><button className="btn" onClick={() => setForm({ name: '', contactEmail: '', creditLimit: '' })}><Plus size={16} />{t('Add company', 'إضافة شركة')}</button></>} />
-      <div className="card !p-0"><DataTable rows={cs ? cs.filter((c) => showArchived || !c.archived) : null} cols={cols} rowKey={(c) => c.id} rowClass={(c) => (c.active && !c.archived ? '' : 'opacity-60')} empty={t('No companies yet. Add one so reception can issue coupons.', 'لا توجد شركات. أضف شركة ليتمكن الاستقبال من الإصدار.')} /></div>
+      <PageHeader title={t('Companies', 'الشركات')} subtitle={t('Client companies that guests are issued credit under. Reception picks from this list.', 'الشركات العميلة التي تُصدر القسائم باسمها. يختار الاستقبال من هذه القائمة.')} actions={<><button className="btn" onClick={() => setForm({ name: '', contactEmail: '', creditLimit: '' })}><Plus size={16} />{t('Add company', 'إضافة شركة')}</button></>} />
+      <div className="card !p-0"><DataTable rows={cs} cols={cols} rowKey={(c) => c.id} rowClass={(c) => (c.active ? '' : 'opacity-60')} empty={t('No companies yet. Add one so reception can issue coupons.', 'لا توجد شركات. أضف شركة ليتمكن الاستقبال من الإصدار.')} /></div>
 
       {form && (
         <Modal title={form.id ? t('Edit company', 'تعديل الشركة') : t('Add company', 'إضافة شركة')} onClose={() => setForm(null)}>
@@ -100,7 +94,6 @@ export default function Companies() {
           </div>
         </Modal>
       )}
-      {arch.dialog}
     </>
   );
 }

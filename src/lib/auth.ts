@@ -7,7 +7,7 @@ import { verifyStaffSession, verifyCashierSession, verifyTerminal, type PartnerS
 
 export type Role = 'ADMIN' | 'ACCOUNTANT' | 'STAFF';
 export type Session = { uid: string; name: string; role: Role };
-export type CashierMerchant = { id: string; name: string; active: boolean; sessionVersion: number; payableBalance: Prisma.Decimal };
+export type CashierMerchant = { id: string; name: string; active: boolean; sessionVersion: number };
 /** The signed-in partner. `userName` is set for extra users; `actor` is the name written on sales and undos. */
 export type SignedInPartner = CashierMerchant & { userName: string | null; actor: string };
 type CachedUser = { restaurantId: string; name: string; active: boolean; sessionVersion: number };
@@ -90,7 +90,7 @@ async function merchantGuard(c: PartnerSession | null): Promise<MerchantGuard> {
   } else {
     r = await prisma.restaurant.findUnique({
       where: { id: c.rid },
-      select: { id: true, name: true, active: true, sessionVersion: true, payableBalance: true }
+      select: { id: true, name: true, active: true, sessionVersion: true }
     });
     setCached(cashierCache, c.rid, r, CASHIER_TTL_MS);
   }

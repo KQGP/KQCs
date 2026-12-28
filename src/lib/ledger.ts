@@ -70,14 +70,13 @@ async function applyCharge(tx: Prisma.TransactionClient, w: LockedRow, amt: Pris
 
   const after = bal.minus(amt);
   await tx.guestWallet.update({ where: { id: w.id }, data: { currentBalance: after, updatedAt: new Date() } });
-  await tx.restaurant.update({ where: { id: restaurantId }, data: { payableBalance: { increment: amt } } });
   const t = await tx.transaction.create({ data: { idempotencyKey, walletId: w.id, restaurantId, type: 'REDEMPTION', amount: amt, balanceAfter: after, status: 'APPROVED', actor } });
   return { status: 'APPROVED', amount: fmt(amt), balanceAfter: fmt(after), guestName: w.guest_name, txId: t.id, walletId: w.id };
 }
 
 /**
  * A customer confirms a terminal's payment link with one of the cards saved on their phone.
- * Lock order: payment request, then wallet, then merchant. The request can be paid only once.
+ * Lock order: payment request, then wallet. The request can be paid only once.
  */
 export async function payRequest(p: { code: string; walletId: string; deviceId: string }): Promise<RedeemResult> {
   let restaurantId = '';
@@ -122,21 +121,18 @@ export async function reverseTransaction(p: { txId: string; actor: string; resta
     const orig = await tx.transaction.findUnique({ where: { id: p.txId } });
     if (!orig || orig.type !== 'REDEMPTION' || orig.status !== 'APPROVED' || !orig.restaurantId) throw new Error('Charge not found');
     if (p.restaurantId && orig.restaurantId !== p.restaurantId) throw new Error('Charge not found');
-    if (p.windowMinutes && Date.now() - orig.createdAt.getTime() > p.windowMinutes * 60_000) throw new Error(`Undo is only possible within ${p.windowMinutes} minutes. Ask reception to void it.`);
+    if (p.windowMinutes && Date.now() - orig.createdAt.getTime() > p.windowMinutes * 60_000) throw new Error(`Undo is only possible within ${p.windowMinutes} minutes.`);
 
-    // Same lock order as redeem: wallet first, then restaurant.
+    // The wallet lock makes two undos of the same charge queue up.
     const wr = await tx.$queryRaw<{ current_balance: Prisma.Decimal; status: string; stop_reason: string | null; expires_at: Date }[]>`SELECT current_balance, status::text AS status, stop_reason, expires_at FROM guest_wallets WHERE id = ${orig.walletId}::uuid FOR UPDATE`;
-    const rr = await tx.$queryRaw<{ payable_balance: Prisma.Decimal }[]>`SELECT payable_balance FROM restaurants WHERE id = ${orig.restaurantId}::uuid FOR UPDATE`;
-    const w = wr[0], r = rr[0];
-    if (!w || !r) throw new Error('Charge not found');
+    const w = wr[0];
+    if (!w) throw new Error('Charge not found');
     if (await tx.transaction.findUnique({ where: { reversesId: orig.id } })) throw new Error('This charge was already reversed');
-    if (D(r.payable_balance).lt(orig.amount)) throw new Error('The partner has already been paid for this amount. Correct it with accounting.');
 
     // A stopped coupon keeps its balance, so it gets the money back. Cancelled and expired ones do not.
     const live = w.status !== 'EXPIRED' && w.stop_reason !== 'CANCELLED' && w.expires_at.getTime() > Date.now();
     const newBal = live ? D(w.current_balance).plus(orig.amount) : D(w.current_balance);
     if (live) await tx.guestWallet.update({ where: { id: orig.walletId }, data: { currentBalance: newBal, updatedAt: new Date() } });
-    await tx.restaurant.update({ where: { id: orig.restaurantId }, data: { payableBalance: { decrement: orig.amount } } });
     await tx.transaction.create({
       data: {
         idempotencyKey: `reverse:${orig.id}`, walletId: orig.walletId, restaurantId: orig.restaurantId, type: 'REVERSAL', amount: orig.amount,

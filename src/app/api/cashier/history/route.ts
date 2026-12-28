@@ -122,7 +122,6 @@ export async function GET(req: Request) {
   const rows = Array.isArray(res?.rows) ? res.rows : [];
   const now = Date.now();
   return NextResponse.json({
-    payable: fmt(g.r.payableBalance),
     totals: {
       purchases: Number(res?.purchases ?? 0),
       amount: fmt(res?.amount ?? 0),

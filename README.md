@@ -1,6 +1,6 @@
 # KQCs
 
-Prepaid credit (SAR) for an organisation's guests, employees or anyone else. The front desk issues a coupon with a static QR code, a partner scans it in the browser, and one central ledger handles deductions, invoices and payouts. Deductions are atomic, so a balance can't be spent twice.
+Prepaid credit (SAR) for an organisation's guests, employees or anyone else. The front desk issues a coupon with a static QR code, a partner scans it in the browser, and the app tracks what companies owe you and what you owe partners. Deductions are atomic, so a balance can't be spent twice.
 
 **Stack:** Next.js 14 (App Router), Prisma, PostgreSQL (Supabase), jose, html5-qrcode, Tailwind.
 
@@ -15,20 +15,26 @@ Commands: `npm run dev`, `npm run build`, `npm run typecheck`, `npm run selftest
 ## Roles
 | Role | Can use |
 |---|---|
-| Owner | Everything. Only the owner manages administrators, archives or restores companies and partners, and deletes staff accounts |
+| Owner | Everything. Only the owner manages administrators and deletes staff accounts |
 | Administrator | Everything else, including partners, companies, staff and the audit log |
-| Accountant | Overview, ledger, statements, invoices, payouts |
+| Accountant | Balances, statements, registering payments |
 | Reception | Issue, top up, extend, stop, resume, cancel and re-QR coupons |
 | Customer (no sign-in) | Coupon page, **My coupons** (`/cards`), confirm a payment (`/p/...`) |
-| Partner cashier (`/cashier`) | Charge, undo within 10 minutes, history, payments received |
+| Partner cashier (`/cashier`) | Charge, undo within 10 minutes, history. Payments and the amount owed: main account only |
 
 Every change is written to the audit log with the person's name.
 
 ## Partner users
-Admin → **Partners** → **Users** adds any number of sign-ins to one partner. Each person signs in at `/cashier` with the partner ID, their username and their own password, and their name is recorded on each charge and undo. Leaving the username empty uses the partner's main password, as before. All users of a partner can do the same things.
+Admin → **Partners** → **Users** adds any number of sign-ins to one partner. Each person signs in at `/cashier` with the partner ID, their username and their own password, and their name is recorded on each charge and undo. Leaving the username empty uses the partner's main password, as before. Extra users cannot see payments or the amount owed.
 
-## Accounting
-Double-entry books, upgrade steps and limits: see [ACCOUNTING.md](ACCOUNTING.md).
+## Accounts
+Bookkeeping happens in your ERP. This app only answers who owes what.
+
+- A company owes for what its guests **spent**, not for what was issued. You owe a partner for what was spent there.
+- Balance = purchases − cancelled purchases − payments. It is always calculated, never stored.
+- **Register payment** settles an account up to a chosen day (yesterday at the latest). Enter the ERP reference. A smaller amount leaves the rest due.
+- A payment entered by mistake is **voided**, not deleted.
+- **Statement** (screen, CSV, print) is for checking against the ERP. Set `ORG_ADDRESS` to print your address on it.
 
 ## Coupons
 - Default: 75 SAR for 7 days, adjustable per coupon.
@@ -46,12 +52,6 @@ Double-entry books, upgrade steps and limits: see [ACCOUNTING.md](ACCOUNTING.md)
 - **Replace QR** also removes the coupon from every phone. Reception sees how many phones hold a coupon.
 - A payment link works once and for 3 minutes. Anyone who has a coupon link can save and pay with that coupon, as with its QR code.
 - A phone only finds coupons saved in the **same browser**. Links opened inside another app's browser may need to be opened once in Safari or Chrome, or pasted on the payment page.
-
-## Accounting
-Dashboard, searchable ledger with export, printable statements with CSV, invoices (`INV-00001`) and payout vouchers (`PAY-00001`). Set `ORG_ADDRESS` to print it on documents.
-
-## Archiving
-Accounting records are never lost. Archiving hides a company or partner and keeps its history, and needs everything settled first. Permanent delete works only for accounts with no history. Partner types: restaurant, grocery, fuel station, other.
 
 ## Sending coupons
 - **WhatsApp:** opens with the message and link filled in; staff press send. **Share image** (phone) or **QR image** (PC) sends the picture.

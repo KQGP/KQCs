@@ -1,38 +1,23 @@
 import { NextResponse } from 'next/server';
-import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { cashierGuard } from '@/lib/auth';
+import { accounts } from '@/lib/accounts';
 import { fmt } from '@/lib/money';
 export const dynamic = 'force-dynamic';
 
-type PayRow = {
-  owed: number | string;
-  paid_total: number | string;
-  rows: { id: string; number: number; at: string; amount: number | string; note: string | null }[];
-};
-
 export async function GET() {
   const g = await cashierGuard(); if (g.res) return g.res;
-  const [res] = await prisma.$queryRaw<PayRow[]>(Prisma.sql`
-    SELECT
-      (SELECT payable_balance FROM restaurants WHERE id = ${g.r.id}::uuid) AS owed,
-      (SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE restaurant_id = ${g.r.id}::uuid AND voided_at IS NULL) AS paid_total,
-      (
-        SELECT COALESCE(json_agg(x ORDER BY x.number DESC), '[]'::json)
-        FROM (
-          SELECT id::text AS id, number, created_at AS at, amount, note
-          FROM settlements
-          WHERE restaurant_id = ${g.r.id}::uuid AND voided_at IS NULL
-          ORDER BY number DESC
-          LIMIT 200
-        ) x
-      ) AS rows
-  `);
-  const rows = Array.isArray(res?.rows) ? res.rows : [];
+  // Money matters are for the main account only (signed in without a username).
+  if (g.r.userName !== null) return NextResponse.json({ error: 'Only the main account can see payments' }, { status: 403 });
+  const where = { restaurantId: g.r.id, voidedAt: null };
+  const [[account], sum, rows] = await Promise.all([
+    accounts('partner', g.r.id),
+    prisma.payment.aggregate({ where, _sum: { amount: true } }),
+    prisma.payment.findMany({ where, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, createdAt: true, amount: true, periodTo: true, reference: true } })
+  ]);
   return NextResponse.json({
-    restaurant: g.r.name,
-    owed: fmt(res?.owed ?? 0),
-    paidTotal: fmt(res?.paid_total ?? 0),
-    rows: rows.map((s) => ({ ...s, amount: fmt(s.amount) }))
+    owed: account?.balance ?? '0.00',
+    paidTotal: fmt(sum._sum.amount ?? 0),
+    rows: rows.map((p) => ({ id: p.id, at: p.createdAt, amount: fmt(p.amount), periodTo: p.periodTo.toISOString().slice(0, 10), reference: p.reference }))
   });
 }

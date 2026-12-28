@@ -17,11 +17,10 @@ export async function GET(req: Request) {
     query = Prisma.sql`SELECT concat_ws('|',
       (SELECT max(created_at) FROM transactions WHERE ${mine}),
       (SELECT count(*) FROM transactions WHERE ${mine} AND created_at >= ${since}),
-      (SELECT max(created_at) FROM settlements WHERE ${mine}),
-      (SELECT max(voided_at) FROM settlements WHERE ${mine})) AS v`;
+      ${g.r.userName === null ? Prisma.sql`(SELECT concat(max(created_at), max(voided_at)) FROM payments WHERE ${mine})` : Prisma.sql`NULL`}) AS v`;
   } else {
     if (!(await getSession())) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
-    // Payments and credit land in transactions; every staff action (stop, extend, invoice, payout...) lands in audit_log.
+    // Payments and credit land in transactions; every staff action (stop, extend, payment...) lands in audit_log.
     query = Prisma.sql`SELECT concat_ws('|',
       (SELECT max(created_at) FROM transactions),
       (SELECT count(*) FROM transactions WHERE created_at >= ${since}),

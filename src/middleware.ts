@@ -3,12 +3,12 @@ import { jwtVerify } from 'jose';
 
 type Role = 'ADMIN' | 'ACCOUNTANT' | 'STAFF';
 const ALL: Role[] = ['ADMIN', 'ACCOUNTANT', 'STAFF'];
-const HOME: Record<Role, string> = { ADMIN: '/reception', ACCOUNTANT: '/erp', STAFF: '/reception' };
+const HOME: Record<Role, string> = { ADMIN: '/reception', ACCOUNTANT: '/accounts', STAFF: '/reception' };
 const encoder = new TextEncoder();
 
 function rolesFor(path: string, method: string): Role[] {
   if (path.startsWith('/admin') || path.startsWith('/api/admin')) return ['ADMIN'];
-  if (path.startsWith('/erp') || path.startsWith('/api/accounting')) return ['ADMIN', 'ACCOUNTANT'];
+  if (path.startsWith('/accounts') || path.startsWith('/api/accounts')) return ['ADMIN', 'ACCOUNTANT'];
   if (path.startsWith('/reception') || path.startsWith('/guests') || path.startsWith('/api/guests') || path.startsWith('/api/passes')) return ['ADMIN', 'STAFF'];
   if (path.startsWith('/api/companies')) return method === 'GET' ? ALL : ['ADMIN'];
   return ALL; // /account
@@ -42,5 +42,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/guests', '/api/guests/:path*', '/reception/:path*', '/admin/:path*', '/erp/:path*', '/account', '/api/admin/:path*', '/api/passes/:path*', '/api/accounting/:path*', '/api/companies']
+  matcher: ['/guests', '/api/guests/:path*', '/reception/:path*', '/admin/:path*', '/accounts/:path*', '/account', '/api/admin/:path*', '/api/passes/:path*', '/api/accounts/:path*', '/api/companies']
 };

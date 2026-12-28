@@ -4,7 +4,7 @@ import { useLang } from './Lang';
 
 export type Issuer = { name: string; address: string };
 
-/** Letterhead for printable documents (statements, invoices, vouchers). */
+/** Letterhead for printable documents (statements). */
 export function Letterhead({ issuer, title, number, stamp, tone = 'ok' }: { issuer: Issuer; title: string; number?: string; stamp?: string; tone?: 'ok' | 'bad' }) {
   const { t } = useLang();
   return (

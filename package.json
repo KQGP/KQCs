@@ -6,13 +6,9 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start",
-    "db:seed": "tsx prisma/seed.ts",
     "typecheck": "tsc --noEmit",
     "postinstall": "prisma generate",
     "selftest": "tsx scripts/selftest.ts"
-  },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

@@ -4,14 +4,14 @@ import { ChevronLeft, ChevronRight, Delete, Download, Flashlight, FlashlightOff,
 import { useLang, LangToggle } from '@/components/Lang';
 import { DateRange } from '@/components/DateRange';
 import { Badge, BusyButton, Field, Skeleton, useUI } from '@/components/ui';
-import { api, clearApiCache, getCached, invalidateCache, money, payNo, riyadhToday } from '@/lib/client';
+import { api, clearApiCache, getCached, invalidateCache, money, riyadhToday } from '@/lib/client';
 import { useLive } from '@/lib/live';
 import { DeviceProvider, useDevice } from '@/lib/device';
 
 type Res = { status: 'APPROVED' | 'DECLINED'; amount: string; balanceAfter: string | null; guestName?: string; reason?: string; replay?: boolean; txId?: string; retryable?: boolean };
 type Row = { id: string; at: string; guest: string; room: string; amount: string; status: 'Paid' | 'Undone' | 'Declined'; reason: string | null; undoneAt: string | null; canUndo: boolean; by: string | null };
-type Hist = { payable: string; totals: { purchases: number; amount: string; undone: number; declined: number }; count: number; page: number; pages: number; rows: Row[] };
-type Pay = { restaurant: string; owed: string; paidTotal: string; rows: { id: string; number: number; at: string; amount: string; note: string | null }[] };
+type Hist = { totals: { purchases: number; amount: string; undone: number; declined: number }; count: number; page: number; pages: number; rows: Row[] };
+type Pay = { owed: string; paidTotal: string; rows: { id: string; at: string; amount: string; periodTo: string; reference: string | null }[] };
 
 export default function CashierPage() {
   return <DeviceProvider><Cashier /></DeviceProvider>;
@@ -49,6 +49,7 @@ function Cashier() {
   const [hf, setHf] = useState({ from: today, to: today, status: 'ALL', q: '', page: 1 });
   const [hist, setHist] = useState<Hist | null>(null);
   const [pays, setPays] = useState<Pay | null>(null);
+  const isMain = !who; // signed in without a username: the only one who sees payments
   const audio = useRef<AudioContext | null>(null);
   const idemKey = useRef('');
   const lastToken = useRef('');
@@ -367,8 +368,8 @@ function Cashier() {
   }, []);
   // Show what we already have at once, then refresh it. Skeletons only for something never loaded.
   useEffect(() => { if (tab !== 'history') return; setHist(getCached<Hist>(histUrl)); const h = setTimeout(loadHist, hf.q ? 300 : 0); return () => clearTimeout(h); }, [tab, histUrl, loadHist, hf.q]);
-  useEffect(() => { if (tab !== 'payments') return; setPays(getCached<Pay>('/api/cashier/payments')); void loadPays(); }, [tab, loadPays]);
-  useLive(() => { if (tab === 'history') void loadHist(); if (tab === 'payments') void loadPays(); }, { scope: 'cashier', enabled: !!shop && tab !== 'pay' });
+  useEffect(() => { if (tab !== 'payments' || !isMain) return; setPays(getCached<Pay>('/api/cashier/payments')); void loadPays(); }, [tab, loadPays, isMain]);
+  useLive(() => { if (tab === 'history') void loadHist(); if (tab === 'payments' && isMain) void loadPays(); }, { scope: 'cashier', enabled: !!shop && tab !== 'pay' });
   const setFilter = (p: Partial<typeof hf>) => setHf((x) => ({ ...x, page: 1, ...p }));
 
   async function doLogin(e: React.FormEvent) {
@@ -376,7 +377,7 @@ function Cashier() {
     const r = await api<{ name: string; user: string | null; error?: string }>('/api/cashier/login', { body: { restaurantId: login.id, username: login.username, pin: login.pin, remember: login.remember } });
     setLoginBusy(false);
     if (!r.ok) return setErr(r.data.error ?? 'Error');
-    clearApiCache(); setShop(r.data.name); setWho(r.data.user); setHist(null); setPays(null); setLogin({ ...login, pin: '' });
+    clearApiCache(); setTab('pay'); setShop(r.data.name); setWho(r.data.user); setHist(null); setPays(null); setLogin({ ...login, pin: '' });
   }
   const key = (k: string) => setAmount((a) => {
     if (k === 'del') return a.slice(0, -1);
@@ -449,8 +450,8 @@ function Cashier() {
         <div className="flex items-center gap-2 font-bold"><span className="grid h-8 w-8 place-items-center rounded-lg border border-accent/60 bg-brand text-sm">{shop.slice(0, 1)}</span><span>{shop}{who && <span className="block text-xs font-normal text-white/60">{who}</span>}</span></div>
         <div className="flex items-center gap-2"><LangToggle /><button aria-label="Sign out" className="rounded-lg p-2 hover:bg-white/10" onClick={async () => { await fetch('/api/cashier/me', { method: 'DELETE' }); clearApiCache(); setHist(null); setPays(null); setShop(null); }}><LogOut size={18} /></button></div>
       </header>
-      <nav className="grid grid-cols-3 gap-1 rounded-2xl bg-ink/5 p-1">
-        {(['pay', 'history', 'payments'] as const).map((k) => <button key={k} onClick={() => { if (phase === 'pay') return; setTab(k); }} className={`rounded-xl py-2.5 text-sm font-semibold ${tab === k ? 'bg-white shadow-sm' : 'text-ink/60'}`}>{k === 'pay' ? t('Charge', 'تحصيل') : k === 'history' ? t('History', 'السجل') : t('Payments', 'المدفوعات')}</button>)}
+      <nav className={`grid ${isMain ? 'grid-cols-3' : 'grid-cols-2'} gap-1 rounded-2xl bg-ink/5 p-1`}>
+        {(['pay', 'history', 'payments'] as const).filter((k) => isMain || k !== 'payments').map((k) => <button key={k} onClick={() => { if (phase === 'pay') return; setTab(k); }} className={`rounded-xl py-2.5 text-sm font-semibold ${tab === k ? 'bg-white shadow-sm' : 'text-ink/60'}`}>{k === 'pay' ? t('Charge', 'تحصيل') : k === 'history' ? t('History', 'السجل') : t('Payments', 'المدفوعات')}</button>)}
       </nav>
 
       {tab === 'pay' && phase === 'keypad' && (<>
@@ -532,7 +533,7 @@ function Cashier() {
         <p className="text-center text-xs text-ink/40">{t('Undo is available for 10 minutes after a charge.', 'التراجع متاح لمدة 10 دقائق بعد العملية.')}</p>
       </>)}
 
-      {tab === 'payments' && (<>
+      {tab === 'payments' && isMain && (<>
         <div className="grid grid-cols-2 gap-2">
           <div className="card !p-4"><div className="text-xs font-semibold uppercase tracking-wide text-ink/50">{t('Owed to you', 'المستحق لك')}</div>{pays ? <div className="text-2xl font-bold tabular-nums text-warn">{money(pays.owed)}</div> : <Skeleton className="mt-1 h-8 w-24" />}</div>
           <div className="card !p-4"><div className="text-xs font-semibold uppercase tracking-wide text-ink/50">{t('Total received', 'إجمالي المستلم')}</div>{pays ? <div className="text-2xl font-bold tabular-nums text-ok">{money(pays.paidTotal)}</div> : <Skeleton className="mt-1 h-8 w-24" />}</div>
@@ -543,7 +544,7 @@ function Cashier() {
             : pays.rows.length === 0 ? <li className="p-8 text-center text-sm text-ink/50">{t('No payments yet. They appear here after a payment is made to you.', 'لا توجد دفعات بعد. تظهر هنا بعد أن يتم الدفع لك.')}</li>
             : pays.rows.map((p) => (
               <li key={p.id} className="flex items-center justify-between gap-2 p-3">
-                <div><div className="font-mono text-sm font-bold" dir="ltr">{payNo(p.number)}</div><div className="text-xs text-ink/50">{new Date(p.at).toLocaleString(loc, { dateStyle: 'medium', timeStyle: 'short' })}{p.note ? ` · ${p.note}` : ''}</div></div>
+                <div><div className="text-sm font-bold">{new Date(p.at).toLocaleString(loc, { dateStyle: 'medium', timeStyle: 'short' })}</div><div className="text-xs text-ink/50">{t('Up to', 'حتى')} <span dir="ltr">{p.periodTo}</span>{p.reference ? ` · ${p.reference}` : ''}</div></div>
                 <span className="font-bold tabular-nums text-ok">{money(p.amount)}</span>
               </li>))}
         </ul>

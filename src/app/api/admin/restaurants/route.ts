@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
-import { fmt } from '@/lib/money';
 import { audit, guard, invalidateCashierCache } from '@/lib/auth';
 export const dynamic = 'force-dynamic';
 
@@ -22,11 +21,11 @@ export async function GET() {
   const rs = await prisma.restaurant.findMany({
     orderBy: { createdAt: 'asc' },
     select: {
-      id: true, code: true, name: true, kind: true, archivedAt: true, active: true, payableBalance: true,
-      _count: { select: { transactions: true, settlements: true, users: true } }
+      id: true, code: true, name: true, kind: true, active: true,
+      _count: { select: { transactions: true, payments: true, users: true } }
     }
   });
-  return NextResponse.json(rs.map((r) => ({ id: r.id, code: r.code, name: r.name, kind: r.kind, archived: !!r.archivedAt, active: r.active, payable: fmt(r.payableBalance), users: r._count.users, used: r._count.transactions + r._count.settlements > 0 })));
+  return NextResponse.json(rs.map((r) => ({ id: r.id, code: r.code, name: r.name, kind: r.kind, active: r.active, users: r._count.users, used: r._count.transactions + r._count.payments > 0 })));
 }
 
 export async function POST(req: Request) {
@@ -41,7 +40,7 @@ export async function POST(req: Request) {
     if (code) await checkCode(code);
     else {
       const all = await prisma.restaurant.findMany({ select: { code: true } });
-      code = String(Math.max(0, ...all.map((x) => (/^\d+$/.test(x.code ?? '') ? Number(x.code) : 0))) + 1);
+      code = String(Math.max(0, ...all.map((x) => (/^\d+$/.test(x.code) ? Number(x.code) : 0))) + 1);
     }
     const kind: Kind = KINDS.includes(b.kind) ? b.kind : 'RESTAURANT';
     const r = await prisma.restaurant.create({ data: { name, code, kind, pinCode: await bcrypt.hash(pin, 10) } });
@@ -67,7 +66,8 @@ export async function PATCH(req: Request) {
       data.pinCode = await bcrypt.hash(pin, 10); data.sessionVersion = { increment: 1 }; actions.push('restaurant.reset_password');
     }
     if (b.active !== undefined && !!b.active !== cur.active) {
-      if (b.active && cur.archivedAt) throw new Error('This partner is archived. Ask the owner to restore it first.'); data.active = !!b.active; data.sessionVersion = { increment: 1 }; actions.push(b.active ? 'restaurant.enable' : 'restaurant.disable'); }
+      data.active = !!b.active; data.sessionVersion = { increment: 1 }; actions.push(b.active ? 'restaurant.enable' : 'restaurant.disable');
+    }
     if (!actions.length) return NextResponse.json({ ok: true });
     await prisma.restaurant.update({ where: { id: cur.id }, data });
     invalidateCashierCache(cur.id);
@@ -80,9 +80,9 @@ export async function DELETE(req: Request) {
   const g = await guard(['ADMIN']); if (g.res) return g.res;
   try {
     const { id } = await req.json();
-    const r = await prisma.restaurant.findUnique({ where: { id: String(id) }, include: { _count: { select: { transactions: true, settlements: true } } } });
+    const r = await prisma.restaurant.findUnique({ where: { id: String(id) }, include: { _count: { select: { transactions: true, payments: true } } } });
     if (!r) throw new Error('Partner not found');
-    if (r._count.transactions + r._count.settlements > 0) throw new Error('This partner has history, so it cannot be deleted. Disable it instead.');
+    if (r._count.transactions + r._count.payments > 0) throw new Error('This partner has history, so it cannot be deleted. Disable it instead.');
     await prisma.restaurant.delete({ where: { id: r.id } });
     invalidateCashierCache(r.id);
     await audit(g.s, 'restaurant.delete', `${r.name} (ID ${r.code})`);

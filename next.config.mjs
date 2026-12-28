@@ -5,13 +5,6 @@ export default {
   experimental: {
     optimizePackageImports: ['lucide-react']
   },
-  // Old page addresses keep working.
-  async redirects() {
-    return [
-      { source: '/hotel', destination: '/reception', permanent: false },
-      { source: '/admin/restaurants', destination: '/admin/partners', permanent: false }
-    ];
-  },
   async headers() {
     return [
       {

@@ -13,9 +13,7 @@ type CompanyRow = {
   contact_email: string;
   credit_limit: Prisma.Decimal;
   active: boolean;
-  archived_at: Date | null;
   passes: number;
-  invoices: number;
   outstanding: Prisma.Decimal;
   live_cards: number;
   stopped_by_company: number;
@@ -29,9 +27,9 @@ export async function GET(req: Request) {
     const list = await prisma.company.findMany({
       where: onlyActive ? { active: true } : undefined,
       orderBy: { name: 'asc' },
-      select: { id: true, name: true, active: true, archivedAt: true }
+      select: { id: true, name: true, active: true }
     });
-    return NextResponse.json(list.map((c) => ({ id: c.id, name: c.name, active: c.active, archived: !!c.archivedAt })));
+    return NextResponse.json(list);
   }
   const whereSql = onlyActive ? Prisma.sql`WHERE c.active = TRUE` : Prisma.empty;
   const rows = await prisma.$queryRaw<CompanyRow[]>(Prisma.sql`
@@ -41,9 +39,7 @@ export async function GET(req: Request) {
       c.contact_email,
       c.credit_limit,
       c.active,
-      c.archived_at,
       COALESCE(w.passes, 0)::int AS passes,
-      COALESCE(inv.cnt, 0)::int AS invoices,
       COALESCE(w.outstanding, 0) AS outstanding,
       COALESCE(w.live_cards, 0)::int AS live_cards,
       COALESCE(w.stopped_by_company, 0)::int AS stopped_by_company
@@ -60,17 +56,12 @@ export async function GET(req: Request) {
       FROM guest_wallets
       GROUP BY company_id
     ) w ON w.company_id = c.id
-    LEFT JOIN (
-      SELECT company_id, COUNT(*)::int AS cnt
-      FROM invoices
-      GROUP BY company_id
-    ) inv ON inv.company_id = c.id
     ${whereSql}
     ORDER BY c.name ASC
   `);
   return NextResponse.json(rows.map((x) => ({
     id: x.id, name: x.name, contactEmail: x.contact_email, creditLimit: fmt(x.credit_limit), active: x.active,
-    passes: x.passes, hasInvoices: x.invoices > 0, archived: !!x.archived_at,
+    passes: x.passes,
     outstanding: fmt(x.outstanding),
     liveCards: x.live_cards,
     stoppedByCompany: x.stopped_by_company
@@ -112,7 +103,6 @@ export async function PATCH(req: Request) {
     let changed: string[] = [];
     const now = new Date();
     if (b.active !== undefined && !!b.active !== cur.active) {
-      if (b.active && cur.archivedAt) throw new Error('This company is archived. Ask the owner to restore it first.');
       data.active = !!b.active;
       actions.push(b.active ? 'company.enable' : 'company.disable');
     }
@@ -138,9 +128,9 @@ export async function DELETE(req: Request) {
   const g = await guard(['ADMIN']); if (g.res) return g.res;
   try {
     const { id } = await req.json();
-    const c = await prisma.company.findUnique({ where: { id: String(id) }, include: { _count: { select: { wallets: true, invoices: true } } } });
+    const c = await prisma.company.findUnique({ where: { id: String(id) }, include: { _count: { select: { wallets: true } } } });
     if (!c) throw new Error('Company not found');
-    if (c._count.wallets + c._count.invoices > 0) throw new Error('This company has coupons or invoices, so it cannot be deleted. Disable it instead.');
+    if (c._count.wallets > 0) throw new Error('This company has coupons, so it cannot be deleted. Disable it instead.');
     await prisma.company.delete({ where: { id: c.id } });
     await audit(g.s, 'company.delete', c.name);
     return NextResponse.json({ ok: true });

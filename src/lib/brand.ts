@@ -1,4 +1,4 @@
-/** The one name shown everywhere: screens, cards, emails and invoices. */
+/** The one name shown everywhere: screens, cards, emails and statements. */
 export const APP_NAME = 'KQCs';
 
 // Old setting names (HOTEL_*) keep working so an existing deployment does not break.
