@@ -37,6 +37,7 @@ export async function POST(req: Request) {
     if (!partner) throw new Error('Partner not found');
     if (partner.archivedAt) throw new Error('This partner is archived. Ask the owner to restore it first.');
     if (await prisma.partnerUser.findUnique({ where: { restaurantId_username: { restaurantId: partner.id, username } } })) throw new Error('That username is already used by this partner');
+    if (await prisma.partnerUser.findFirst({ where: { restaurantId: partner.id, name: { equals: name, mode: 'insensitive' } } })) throw new Error('That name is already used by this partner');
     await prisma.partnerUser.create({ data: { restaurantId: partner.id, username, name, passwordHash: await bcrypt.hash(password, 10) } });
     await audit(g.s, 'partner_user.create', `${name} (${username}) · ${partner.name}`);
     return NextResponse.json({ ok: true });

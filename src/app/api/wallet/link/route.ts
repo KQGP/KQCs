@@ -20,6 +20,12 @@ export async function POST(req: Request) {
   return res;
 }
 
+/** The "My coupons" page asks this every few seconds, so closed cards leave it without a reload. */
+export async function GET() {
+  const dev = await currentDevice();
+  return NextResponse.json({ cards: dev ? await deviceCards(dev.id) : [] }, { headers: { 'Cache-Control': 'no-store' } });
+}
+
 export async function DELETE(req: Request) {
   const { walletId } = await req.json().catch(() => ({}));
   const dev = await currentDevice();

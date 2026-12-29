@@ -355,6 +355,9 @@ function Cashier() {
   const histQs = `from=${hf.from}&to=${hf.to}&status=${hf.status}&q=${encodeURIComponent(hf.q)}`;
   const histUrl = `/api/cashier/history?${histQs}&page=${hf.page}`;
   const histSeq = useRef(0);
+  // Re-draws the history every second, so the Undo button goes away the moment its 10 minutes end.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { if (tab !== 'history') return; const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, [tab]);
   const loadHist = useCallback(async () => {
     const seq = ++histSeq.current;
     const r = await api<Hist>(histUrl);
@@ -393,7 +396,7 @@ function Cashier() {
   async function undo(txId: string, amountText: string, after: () => void) {
     if (!(await confirm({ title: t('Undo this charge?', 'التراجع عن هذه العملية؟'), message: t(`${amountText} SAR goes back to the guest.`, `يعود مبلغ ${amountText} ريال إلى الضيف.`), confirmText: t('Undo charge', 'تراجع'), danger: true }))) return;
     const r = await api('/api/cashier/undo', { body: { txId } });
-    if (!r.ok) return toast(r.data.error, 'bad');
+    if (!r.ok) { toast(r.data.error, 'bad'); if (tab === 'history') void loadHist(); return; }
     toast(t('Charge undone', 'تم التراجع عن العملية')); after();
   }
 
@@ -518,7 +521,7 @@ function Cashier() {
                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink/50"><span>{new Date(x.at).toLocaleString(loc, { dateStyle: 'medium', timeStyle: 'short' })}</span><Badge tone={statusTone(x.status)}>{statusText(x.status)}</Badge>{x.reason && <span>{x.reason}</span>}{x.by && <span>{x.by}</span>}</div></div>
                 <div className="flex shrink-0 items-center gap-2">
                   <span className={`font-bold tabular-nums ${x.status === 'Paid' ? 'text-ok' : 'text-ink/40 line-through'}`}>{money(x.amount)}</span>
-                  {x.canUndo && <button className="btn-danger btn-sm" onClick={() => undo(x.id, x.amount, loadHist)}><Undo2 size={12} />{t('Undo', 'تراجع')}</button>}
+                  {x.canUndo && now - new Date(x.at).getTime() <= 10 * 60_000 && <button className="btn-danger btn-sm" onClick={() => undo(x.id, x.amount, loadHist)}><Undo2 size={12} />{t('Undo', 'تراجع')}</button>}
                 </div>
               </li>))}
         </ul>
@@ -529,7 +532,7 @@ function Cashier() {
             <span className="tabular-nums">{hist ? `${hist.page}/${hist.pages}` : '–'}</span>
             <button className="btn-ghost btn-sm" disabled={!hist || hf.page >= hist.pages} onClick={() => setHf({ ...hf, page: hf.page + 1 })} aria-label="Next"><ChevronRight size={14} className="rtl:rotate-180" /></button></div>
         </div>
-        <p className="text-center text-xs text-ink/40">{t('Undo is available for 10 minutes after a charge.', 'التراجع متاح لمدة 10 دقائق بعد العملية.')}</p>
+        <p className="text-center text-xs text-ink/40">{t('You can undo your own charges for 10 minutes, while the coupon is active.', 'يمكنك التراجع عن عملياتك فقط خلال 10 دقائق، ما دامت القسيمة نشطة.')}</p>
       </>)}
 
       {tab === 'payments' && (<>

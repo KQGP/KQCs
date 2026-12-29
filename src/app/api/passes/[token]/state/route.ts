@@ -10,6 +10,7 @@ export async function GET(_: Request, props: { params: Promise<{ token: string }
     where: { passToken: params.token },
     select: {
       currentBalance: true, status: true, stopReason: true, expiresAt: true,
+      qrVersion: true, devices: { select: { qrVersion: true } },
       transactions: {
         where: { status: 'APPROVED', type: 'REDEMPTION' },
         orderBy: { createdAt: 'desc' },
@@ -26,6 +27,7 @@ export async function GET(_: Request, props: { params: Promise<{ token: string }
   const expired = w.status === 'ACTIVE' && w.expiresAt.getTime() <= Date.now();
   return NextResponse.json({
     balance: fmt(w.currentBalance), status: expired ? 'EXPIRED' : w.status, stopReason: w.stopReason, expiresAt: w.expiresAt,
+    phones: w.devices.filter((d) => d.qrVersion === w.qrVersion).length,
     history: w.transactions.map((x) => ({ id: x.id, at: x.createdAt, amount: fmt(x.amount), restaurant: x.restaurant?.name ?? '', cancelled: !!x.reversedBy }))
   }, { headers: { 'Cache-Control': 'no-store' } });
 }

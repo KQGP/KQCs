@@ -26,6 +26,7 @@ type HistRow = {
     reason: string | null;
     undoneAt: string | null;
     by: string | null;
+    cardActive: boolean;
   }[];
 };
 
@@ -105,7 +106,8 @@ export async function GET(req: Request) {
           CASE WHEN t.status = 'DECLINED' THEN 'Declined' WHEN rv.id IS NOT NULL THEN 'Undone' ELSE 'Paid' END AS status,
           t.decline_reason AS reason,
           rv.created_at AS "undoneAt",
-          t.actor AS by
+          t.actor AS by,
+          (w.status = 'ACTIVE' AND w.expires_at > now()) AS "cardActive"
         FROM transactions t
         JOIN guest_wallets w ON w.id = t.wallet_id
         LEFT JOIN transactions rv ON rv.reverses_id = t.id
@@ -132,11 +134,11 @@ export async function GET(req: Request) {
     count,
     page,
     pages: Math.max(1, Math.ceil(count / PAGE)),
-    rows: rows.map((x) => ({
+    rows: rows.map(({ cardActive, ...x }) => ({
       ...x,
       amount: fmt(x.amount),
       reason: x.reason && hideBalance(x.reason),
-      canUndo: x.status === 'Paid' && now - new Date(x.at).getTime() <= UNDO_MINUTES * 60_000
+      canUndo: x.status === 'Paid' && cardActive && x.by === g.r.actor && now - new Date(x.at).getTime() <= UNDO_MINUTES * 60_000
     }))
   });
 }

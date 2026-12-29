@@ -55,13 +55,18 @@ export async function redeem(p: { token: string; amount: string; idempotencyKey:
   return res;
 }
 
+/** Why this card can't be used right now, or null. Payments and undos follow the same rule. */
+function cardBlockReason(w: { status: string; stop_reason: string | null; expires_at: Date }): string | null {
+  if (w.status === 'SUSPENDED') return w.stop_reason === 'CANCELLED' ? 'Coupon cancelled' : 'Coupon stopped. Contact the front desk.';
+  if (w.status === 'EXPIRED' || w.expires_at.getTime() <= Date.now()) return 'Coupon Expired';
+  return null;
+}
+
 /** The one place money leaves a card. The caller must already hold the row lock on the wallet. */
 async function applyCharge(tx: Prisma.TransactionClient, w: LockedRow, amt: Prisma.Decimal, idempotencyKey: string, restaurantId: string, actor: string | null): Promise<RedeemResult> {
   const bal = D(w.current_balance);
-  let reason: string | null = null;
-  if (w.status === 'SUSPENDED') reason = w.stop_reason === 'CANCELLED' ? 'Coupon cancelled' : 'Coupon stopped. Contact the front desk.';
-  else if (w.status === 'EXPIRED' || w.expires_at.getTime() <= Date.now()) reason = 'Coupon Expired';
-  else if (bal.lt(amt)) reason = `Insufficient Balance: Only ${fmt(bal)} SAR left`;
+  let reason = cardBlockReason(w);
+  if (!reason && bal.lt(amt)) reason = `Insufficient Balance: Only ${fmt(bal)} SAR left`;
 
   if (reason) {
     await tx.transaction.create({ data: { idempotencyKey, walletId: w.id, restaurantId, type: 'REDEMPTION', amount: amt, balanceAfter: bal, status: 'DECLINED', declineReason: reason, actor } });
@@ -117,12 +122,14 @@ export async function payRequest(p: { code: string; walletId: string; deviceId: 
 }
 
 /** Undo a charge by adding a linked REVERSAL entry (the original is never edited). */
-export async function reverseTransaction(p: { txId: string; actor: string; restaurantId?: string; windowMinutes?: number }): Promise<{ restored: boolean }> {
+// `cashier` is the signed-in person: only whoever made the charge may undo it. `actor` is the name written on the undo.
+export async function reverseTransaction(p: { txId: string; cashier: string; actor: string; restaurantId: string; windowMinutes: number }): Promise<{ restored: boolean }> {
   const out = await prisma.$transaction(async (tx) => {
     const orig = await tx.transaction.findUnique({ where: { id: p.txId } });
     if (!orig || orig.type !== 'REDEMPTION' || orig.status !== 'APPROVED' || !orig.restaurantId) throw new Error('Charge not found');
-    if (p.restaurantId && orig.restaurantId !== p.restaurantId) throw new Error('Charge not found');
-    if (p.windowMinutes && Date.now() - orig.createdAt.getTime() > p.windowMinutes * 60_000) throw new Error(`Undo is only possible within ${p.windowMinutes} minutes. Ask reception to void it.`);
+    if (orig.restaurantId !== p.restaurantId) throw new Error('Charge not found');
+    if (orig.actor !== p.cashier) throw new Error('Only the cashier who made this payment can undo it');
+    if (Date.now() - orig.createdAt.getTime() > p.windowMinutes * 60_000) throw new Error(`Undo is only possible within ${p.windowMinutes} minutes.`);
 
     // Same lock order as redeem: wallet first, then restaurant.
     const wr = await tx.$queryRaw<{ current_balance: Prisma.Decimal; status: string; stop_reason: string | null; expires_at: Date }[]>`SELECT current_balance, status::text AS status, stop_reason, expires_at FROM guest_wallets WHERE id = ${orig.walletId}::uuid FOR UPDATE`;
@@ -132,18 +139,19 @@ export async function reverseTransaction(p: { txId: string; actor: string; resta
     if (await tx.transaction.findUnique({ where: { reversesId: orig.id } })) throw new Error('This charge was already reversed');
     if (D(r.payable_balance).lt(orig.amount)) throw new Error('The partner has already been paid for this amount. Correct it with accounting.');
 
-    // A stopped coupon keeps its balance, so it gets the money back. Cancelled and expired ones do not.
-    const live = w.status !== 'EXPIRED' && w.stop_reason !== 'CANCELLED' && w.expires_at.getTime() > Date.now();
-    const newBal = live ? D(w.current_balance).plus(orig.amount) : D(w.current_balance);
-    if (live) await tx.guestWallet.update({ where: { id: orig.walletId }, data: { currentBalance: newBal, updatedAt: new Date() } });
+    // A paused, cancelled or expired coupon can't be used, so its charges can't be undone either.
+    const blocked = cardBlockReason(w);
+    if (blocked) throw new Error(`Cannot undo: ${blocked}`);
+    const newBal = D(w.current_balance).plus(orig.amount);
+    await tx.guestWallet.update({ where: { id: orig.walletId }, data: { currentBalance: newBal, updatedAt: new Date() } });
     await tx.restaurant.update({ where: { id: orig.restaurantId }, data: { payableBalance: { decrement: orig.amount } } });
     await tx.transaction.create({
       data: {
         idempotencyKey: `reverse:${orig.id}`, walletId: orig.walletId, restaurantId: orig.restaurantId, type: 'REVERSAL', amount: orig.amount,
-        balanceAfter: newBal, status: 'APPROVED', declineReason: live ? null : 'Guest credit not restored: coupon is no longer active', actor: p.actor, reversesId: orig.id
+        balanceAfter: newBal, status: 'APPROVED', actor: p.actor, reversesId: orig.id
       }
     });
-    return { restored: live, walletId: orig.walletId, restaurantId: orig.restaurantId };
+    return { restored: true, walletId: orig.walletId, restaurantId: orig.restaurantId };
   }, TX);
   invalidateCashierCache(out.restaurantId);
   syncWallets([out.walletId]);

@@ -8,7 +8,7 @@ export async function POST(req: Request) {
   try {
     const { txId } = await req.json();
     const actor = `${g.r.actor} (terminal)`;
-    const r = await reverseTransaction({ txId: String(txId), actor, restaurantId: g.r.id, windowMinutes: 10 });
+    const r = await reverseTransaction({ txId: String(txId), cashier: g.r.actor, actor, restaurantId: g.r.id, windowMinutes: 10 });
     await audit({ name: actor, role: 'CASHIER' }, 'tx.reverse', String(txId), { creditRestored: r.restored });
     return NextResponse.json(r);
   } catch (e) {

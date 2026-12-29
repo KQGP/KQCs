@@ -1,17 +1,35 @@
 'use client';
 import Link from 'next/link';
 import { Smartphone } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
 import { useLang, LangToggle } from '@/components/Lang';
 import type { MyCard } from '@/lib/customer-device';
 
-export default function CardList({ cards }: { cards: MyCard[] }) {
+export default function CardList({ cards: initial }: { cards: MyCard[] }) {
   const { t, lang } = useLang();
-  const router = useRouter();
+  const [all, setAll] = useState(initial);
+  const [now, setNow] = useState(0); // 0 until mounted, so server and browser draw the same first page
+  const load = useCallback(async () => {
+    if (document.visibilityState !== 'visible') return;
+    try {
+      const r = await fetch('/api/wallet/link', { cache: 'no-store' });
+      if (r.ok) setAll((await r.json()).cards);
+    } catch { /* offline: try again */ }
+  }, []);
+  useEffect(() => {
+    void load(); // also covers coming back with the Back button
+    const poll = setInterval(load, 2000), clock = setInterval(() => setNow(Date.now()), 1000);
+    document.addEventListener('visibilitychange', load);
+    window.addEventListener('pageshow', load);
+    return () => { clearInterval(poll); clearInterval(clock); document.removeEventListener('visibilitychange', load); window.removeEventListener('pageshow', load); };
+  }, [load]);
+  // Leaves the list at the exact moment it expires, even with no connection.
+  const cards = all.filter((c) => !now || new Date(c.expiresAt).getTime() > now);
   async function remove(walletId: string) {
     if (!window.confirm(t('Remove this coupon from this phone? Opening its link again saves it again.', 'إزالة القسيمة من هذا الهاتف؟ فتح رابطها مرة أخرى يحفظها من جديد.'))) return;
     await fetch('/api/wallet/link', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ walletId }) });
-    router.refresh();
+    setAll((list) => list.filter((c) => c.id !== walletId));
+    void load();
   }
   return (
     <main className="min-h-[100dvh] bg-ink p-4">

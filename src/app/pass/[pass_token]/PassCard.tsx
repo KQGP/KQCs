@@ -34,13 +34,17 @@ export default function PassCard({ token, qrValue, org, guest, company, room, wa
       busy = true;
       try {
         const r = await fetch(`/api/passes/${token}/state`, { cache: 'no-store' });
-        if (r.ok) setS(await r.json());
+        if (r.ok) {
+          const next = await r.json();
+          setS(next);
+          setPhones(next.phones);
+        } else if (r.status === 404) window.location.reload(); // reception replaced this QR
       } catch { /* offline: try again */ }
       busy = false;
     };
     const onVisible = () => { if (document.visibilityState === 'visible') void poll(); };
     document.addEventListener('visibilitychange', onVisible);
-    const a = setInterval(poll, 4000), b = setInterval(() => tick((n) => n + 1), 30000);
+    const a = setInterval(poll, 2000), b = setInterval(() => tick((n) => n + 1), 30000);
     return () => { document.removeEventListener('visibilitychange', onVisible); clearInterval(a); clearInterval(b); };
   }, [token]);
   const dead = s.status !== 'ACTIVE';

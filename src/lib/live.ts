@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react';
 import { LIVE_CHANNEL, invalidateCache } from './client';
 
 type Scope = 'staff' | 'cashier';
-const FAST_MS = 3000;
-const IDLE_MS = 15000;            // nothing happened and nobody touched the page for a while
+const FAST_MS = 2000;
+const IDLE_MS = 5000;             // nothing happened and nobody touched the page for a while
 const IDLE_AFTER = 5 * 60_000;
 
 /** One poller per scope, shared by every component on the page. */
