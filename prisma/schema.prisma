@@ -91,6 +91,7 @@ model Guest {
   phone     String?
   email     String?
   note      String?
+  companyId String?  @map("company_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   @@map("guests")
 }

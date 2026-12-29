@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Smartphone, CalendarPlus, ChevronLeft, ChevronRight, PauseCircle, PlayCircle, Plus, RefreshCw, Search, XCircle } from 'lucide-react';
-import GuestPicker from '@/components/GuestPicker';
+import GuestPicker, { type Guest } from '@/components/GuestPicker';
 import SendPanel from '@/components/SendPanel';
 import { useDevice } from '@/lib/device';
 import { useMe } from '@/components/AppShell';
@@ -99,6 +99,18 @@ export default function Hotel() {
   const typeLabel = (x: string) => ({ ISSUANCE: t('Credit added', 'إضافة رصيد'), REDEMPTION: t('Purchase', 'عملية شراء'), EXPIRY_VOID: t('Voided', 'إبطال') } as Record<string, string>)[x] ?? x;
   const shown = list ? list.wallets : null;
 
+  // The guest's saved company. A disabled one clears the box, so the card is not billed to the previous choice.
+  const companyFor = (g: Guest, current: string) => !g.companyId ? current : companies?.some((c) => c.id === g.companyId) ? g.companyId : '';
+
+  // Typing a known ID in full (and leaving the box) fills the company without opening the list.
+  async function fillCompany() {
+    const id = f.roomOrRef.trim();
+    if (!id) return;
+    const r = await api<Guest[]>(`/api/guests?q=${encodeURIComponent(id)}`, { noCache: true });
+    const g = r.ok ? r.data.find((x) => x.idNo === id) : undefined;
+    if (g) setF((x) => (x.roomOrRef.trim() === id ? { ...x, companyId: companyFor(g, x.companyId) } : x));
+  }
+
   async function issue(e: React.FormEvent) {
     e.preventDefault();
     const days = Number(f.days);
@@ -144,12 +156,8 @@ export default function Hotel() {
   }
 
   const cols: Col<W>[] = [
-    { header: t('Guest', 'الضيف'), primary: true, cell: (w) => <span className="inline-flex items-center gap-2"><span className="font-semibold">{w.guestName}</span><span className="inline-flex items-center gap-0.5 rounded-full bg-ink/5 px-2 py-0.5 text-xs text-ink/60" title={t('Devices that have this card saved', 'الأجهزة التي حفظت هذه القسيمة')}><Smartphone size={11} />{w.phones}</span></span> },
-    { header: t('ID', 'الهوية'), cell: (w) => w.roomOrRef },
-    { header: t('Company', 'الشركة'), cell: (w) => w.company },
-    { header: t('Balance', 'الرصيد'), cell: (w) => <span className="tabular-nums"><b>{w.balance}</b> <span className="text-ink/50">/ {w.initial}</span></span> },
-    { header: t('Status', 'الحالة'), cell: (w) => { const [tone, label] = info(w.status, w.stopReason); return <Badge tone={tone}>{label}</Badge>; } },
-    { header: t('Expires', 'ينتهي'), hideOnMobile: true, cell: (w) => <span className="whitespace-nowrap text-ink/70">{dt(w.expiresAt)}</span> },
+    { header: t('Guest', 'الضيف'), primary: true, cell: (w) => <div><span className="inline-flex items-center gap-2"><span className="font-semibold">{w.guestName}</span><span className="inline-flex items-center gap-0.5 rounded-full bg-ink/5 px-2 py-0.5 text-xs text-ink/60" title={t('Devices that have this card saved', 'الأجهزة التي حفظت هذه القسيمة')}><Smartphone size={11} />{w.phones}</span></span><div className="text-xs font-normal text-ink/50">{w.roomOrRef} · {w.company}</div></div> },
+    { header: t('Balance', 'الرصيد'), cell: (w) => { const [tone, label] = info(w.status, w.stopReason); return <div><div className="flex flex-wrap items-center justify-end gap-1.5 md:justify-start"><span className="tabular-nums"><b>{w.balance}</b> <span className="text-ink/50">/ {w.initial}</span></span><Badge tone={tone}>{label}</Badge></div><div className="text-xs text-ink/50">{t('Expires', 'ينتهي')}: {dt(w.expiresAt)}</div></div>; } },
     { header: '', actions: true, cell: (w) => w.status === 'ACTIVE'
       ? <button className="btn-ghost btn-sm" onClick={() => act(w.id, 'STOP', w.guestName)}><PauseCircle size={13} />{t('Stop', 'إيقاف')}</button>
       : w.status === 'SUSPENDED' && w.stopReason !== 'CANCELLED'
@@ -168,68 +176,69 @@ export default function Hotel() {
         <Stat label={t('Companies with credit', 'شركات لديها رصيد')} value={list ? list.totals.length : null} />
       </div>
 
-      <form onSubmit={issue} className="card space-y-4">
-        <h2 className="text-lg font-bold">{t('Issue a coupon', 'إصدار قسيمة')}</h2>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label={t('Company', 'الشركة')}>
-            <select className="input" required disabled={companies === null} value={f.companyId} onChange={(e) => setF({ ...f, companyId: e.target.value })}>
-              <option value="" disabled>{companies === null ? t('Loading…', 'جارٍ التحميل…') : companies.length ? t('Select a company…', 'اختر الشركة…') : t('No companies yet', 'لا توجد شركات')}</option>
-              {companies?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </Field>
-          <Field label={t('Guest name', 'اسم الضيف')}><input className="input" required value={f.guestName} onChange={(e) => setF({ ...f, guestName: e.target.value })} /></Field>
-          <Field label={t('ID', 'الهوية')}><input className="input" required value={f.roomOrRef} onChange={(e) => setF({ ...f, roomOrRef: e.target.value })} /></Field>
-        </div>
-        <GuestPicker name={f.guestName} idNo={f.roomOrRef} onPick={(g) => setF((x) => ({ ...x, guestName: g.name, roomOrRef: g.idNo, phone: g.phone ?? '', email: g.email ?? '' }))} />
-        <Field label={t('Note (optional)', 'ملاحظة (اختياري)')}><input className="input" maxLength={500} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t('WhatsApp number (optional)', 'رقم واتساب (اختياري)')}><input className="input" type="tel" inputMode="tel" dir="ltr" placeholder="05xxxxxxxx / +9665…" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
-          <Field label={t('Email (optional)', 'البريد الإلكتروني (اختياري)')}><input className="input" type="email" dir="ltr" placeholder="guest@example.com" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div>
-            <label className="label">{t('Credit (SAR)', 'الرصيد (ريال)')}</label>
-            <div className="flex flex-wrap items-center gap-2">
-              <input className="input !w-28 text-lg font-bold tabular-nums" required inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" value={f.amount} onChange={(e) => setF({ ...f, amount: noLeadingZero(e.target.value) })} />
-              {AMOUNTS.map((a) => <button type="button" key={a} onClick={() => setF({ ...f, amount: String(a) })} className={`btn-sm ${f.amount === String(a) ? 'btn' : 'btn-ghost'}`}>{a}</button>)}
+      {/* Side by side on wide screens: issue on one half, records on the other. */}
+      <div className="wide-page grid items-start gap-4 xl:grid-cols-2">
+        <form onSubmit={issue} className="card space-y-3 !p-4 [&_.input]:!py-2 [&_.label]:!mb-1">
+          <h2 className="text-lg font-bold">{t('Issue a coupon', 'إصدار قسيمة')}</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={t('Company', 'الشركة')}>
+              <select className="input" required disabled={companies === null} value={f.companyId} onChange={(e) => setF({ ...f, companyId: e.target.value })}>
+                <option value="" disabled>{companies === null ? t('Loading…', 'جارٍ التحميل…') : companies.length ? t('Select a company…', 'اختر الشركة…') : t('No companies yet', 'لا توجد شركات')}</option>
+                {companies?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </Field>
+            <Field label={t('Guest name', 'اسم الضيف')}><input className="input" required value={f.guestName} onChange={(e) => setF({ ...f, guestName: e.target.value })} /></Field>
+            <Field label={t('ID', 'الهوية')}><input className="input" required onBlur={() => void fillCompany()} value={f.roomOrRef} onChange={(e) => setF({ ...f, roomOrRef: e.target.value })} /></Field>
+            <Field label={t('Note (optional)', 'ملاحظة (اختياري)')}><input className="input" maxLength={500} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+            <Field label={t('WhatsApp number (optional)', 'رقم واتساب (اختياري)')}><input className="input" type="tel" inputMode="tel" dir="ltr" placeholder="05xxxxxxxx / +9665…" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
+            <Field label={t('Email (optional)', 'البريد الإلكتروني (اختياري)')}><input className="input" type="email" dir="ltr" placeholder="guest@example.com" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+          </div>
+          <GuestPicker name={f.guestName} idNo={f.roomOrRef} onPick={(g) => setF((x) => ({ ...x, companyId: companyFor(g, x.companyId), guestName: g.name, roomOrRef: g.idNo, phone: g.phone ?? '', email: g.email ?? '' }))} />
+          <div className="space-y-3">
+            <div>
+              <label className="label">{t('Credit (SAR)', 'الرصيد (ريال)')}</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input className="input !w-28 text-lg font-bold tabular-nums" required inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" value={f.amount} onChange={(e) => setF({ ...f, amount: noLeadingZero(e.target.value) })} />
+                {AMOUNTS.map((a) => <button type="button" key={a} onClick={() => setF({ ...f, amount: String(a) })} className={`btn-sm ${f.amount === String(a) ? 'btn' : 'btn-ghost'}`}>{a}</button>)}
+              </div>
+            </div>
+            <div>
+              <label className="label">{t('Valid for (days)', 'الصلاحية (أيام)')}</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input className="input !w-24 text-lg font-bold tabular-nums" inputMode="numeric" disabled={!!f.custom} value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} aria-label={t('Days', 'أيام')} />
+                {DAYS.map((d) => <button type="button" key={d} onClick={() => setF({ ...f, days: String(d), custom: '' })} className={`btn-sm ${!f.custom && f.days === String(d) ? 'btn' : 'btn-ghost'}`}>{d}</button>)}
+                <input type="datetime-local" className="input !w-auto !py-1.5 text-xs" aria-label={t('Or exact date', 'أو تاريخ محدد')} title={t('Or pick an exact expiry', 'أو اختر انتهاءً محدداً')} value={f.custom} onChange={(e) => setF({ ...f, custom: e.target.value })} />
+              </div>
             </div>
           </div>
-          <div>
-            <label className="label">{t('Valid for (days)', 'الصلاحية (أيام)')}</label>
-            <div className="flex flex-wrap items-center gap-2">
-              <input className="input !w-24 text-lg font-bold tabular-nums" inputMode="numeric" disabled={!!f.custom} value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} aria-label={t('Days', 'أيام')} />
-              {DAYS.map((d) => <button type="button" key={d} onClick={() => setF({ ...f, days: String(d), custom: '' })} className={`btn-sm ${!f.custom && f.days === String(d) ? 'btn' : 'btn-ghost'}`}>{d}</button>)}
-              <input type="datetime-local" className="input !w-auto !py-1.5 text-xs" aria-label={t('Or exact date', 'أو تاريخ محدد')} title={t('Or pick an exact expiry', 'أو اختر انتهاءً محدداً')} value={f.custom} onChange={(e) => setF({ ...f, custom: e.target.value })} />
-            </div>
-          </div>
-        </div>
-        {companies && !companies.length && <p className="text-sm text-warn">{t('An administrator must add companies first (Administration → Companies).', 'يجب أن يضيف المدير الشركات أولاً (الإدارة ← الشركات).')}</p>}
-        <div className="flex justify-end"><BusyButton busy={busy} disabled={!f.companyId}>{t('Issue coupon', 'إصدار القسيمة')}</BusyButton></div>
-      </form>
+          {companies && !companies.length && <p className="text-sm text-warn">{t('An administrator must add companies first (Administration → Companies).', 'يجب أن يضيف المدير الشركات أولاً (الإدارة ← الشركات).')}</p>}
+          <div className="flex [&>*]:w-full"><BusyButton busy={busy} disabled={!f.companyId}>{t('Issue coupon', 'إصدار القسيمة')}</BusyButton></div>
+        </form>
 
-      <section className="card !p-0">
-        <div className="flex flex-wrap items-center gap-2 border-b border-ink/10 p-4">
-          <h2 className="me-auto text-lg font-bold">{t('Coupon records', 'سجل القسائم')}</h2>
-          <div className="relative w-full sm:w-72"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !ps-9" placeholder={t('Search guest, ID or company', 'ابحث بالضيف أو الهوية أو الشركة')} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
-          <div className="flex flex-wrap gap-1.5">{([
-            ['active', t('Active', 'النشطة')],
-            ['paused', t('Paused', 'موقوفة')],
-            ['expired', t('Expired', 'منتهية')],
-            ['cancelled', t('Cancelled', 'ملغاة')],
-            ['all', t('All', 'الكل')]
-          ] as const).map(([v, label]) => <button key={v} className={`btn-sm ${view === v ? 'btn' : 'btn-ghost'}`} onClick={() => { if (v !== view) { setView(v); setPage(1); } }}>{label}</button>)}</div>
-        </div>
-        <DataTable rows={shown} cols={cols} rowKey={(w) => w.id} onRowClick={(w) => openRecord(w.id)} empty={t('No records found.', 'لا توجد سجلات.')} />
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink/10 p-3 text-xs text-ink/50">
-          <span>{opening ? t('Opening…', 'جارٍ الفتح…') : t('Select a record to see its QR code, history and actions.', 'اختر سجلاً لعرض الرمز والسجل والإجراءات.')}</span>
-          <div className="flex items-center gap-2 text-sm text-ink/70">
-            <span>{list ? `${list.count} ${t('records', 'سجل')}` : '…'}</span>
-            <button className="btn-ghost btn-sm" disabled={!list || page <= 1} onClick={() => setPage((p) => p - 1)} aria-label="Previous"><ChevronLeft size={14} className="rtl:rotate-180" /></button>
-            <span className="tabular-nums">{list ? `${list.page} / ${list.pages}` : '– / –'}</span>
-            <button className="btn-ghost btn-sm" disabled={!list || page >= list.pages} onClick={() => setPage((p) => p + 1)} aria-label="Next"><ChevronRight size={14} className="rtl:rotate-180" /></button>
+        <section className="card min-w-0 !p-0">
+          <div className="flex flex-wrap items-center gap-2 border-b border-ink/10 p-4">
+            <h2 className="me-auto text-lg font-bold">{t('Coupon records', 'سجل القسائم')}</h2>
+            <div className="relative w-full sm:w-72"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !ps-9" placeholder={t('Search guest, ID or company', 'ابحث بالضيف أو الهوية أو الشركة')} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
+            <div className="flex flex-wrap gap-1.5">{([
+              ['active', t('Active', 'النشطة')],
+              ['paused', t('Paused', 'موقوفة')],
+              ['expired', t('Expired', 'منتهية')],
+              ['cancelled', t('Cancelled', 'ملغاة')],
+              ['all', t('All', 'الكل')]
+            ] as const).map(([v, label]) => <button key={v} className={`btn-sm ${view === v ? 'btn' : 'btn-ghost'}`} onClick={() => { if (v !== view) { setView(v); setPage(1); } }}>{label}</button>)}</div>
           </div>
-        </div>
-      </section>
+          <DataTable rows={shown} cols={cols} rowKey={(w) => w.id} onRowClick={(w) => openRecord(w.id)} empty={t('No records found.', 'لا توجد سجلات.')} />
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink/10 p-3 text-xs text-ink/50">
+            <span>{opening ? t('Opening…', 'جارٍ الفتح…') : t('Select a record to see its QR code, history and actions.', 'اختر سجلاً لعرض الرمز والسجل والإجراءات.')}</span>
+            <div className="flex items-center gap-2 text-sm text-ink/70">
+              <span>{list ? `${list.count} ${t('records', 'سجل')}` : '…'}</span>
+              <button className="btn-ghost btn-sm" disabled={!list || page <= 1} onClick={() => setPage((p) => p - 1)} aria-label="Previous"><ChevronLeft size={14} className="rtl:rotate-180" /></button>
+              <span className="tabular-nums">{list ? `${list.page} / ${list.pages}` : '– / –'}</span>
+              <button className="btn-ghost btn-sm" disabled={!list || page >= list.pages} onClick={() => setPage((p) => p + 1)} aria-label="Next"><ChevronRight size={14} className="rtl:rotate-180" /></button>
+            </div>
+          </div>
+        </section>
+      </div>
 
       {issued && (
         <Modal wide title={`${t('Coupon ready', 'القسيمة جاهزة')} · ${issued.guest}`} onClose={() => setIssued(null)}>

@@ -15,12 +15,13 @@ export async function GET(req: Request) {
     const like = `%${q}%`;
     const rows = await prisma.$queryRaw`
       SELECT g.id_no AS "idNo", g.name, g.phone, g.email, g.note,
-        count(w.id)::int AS cards, string_agg(DISTINCT c.name, '، ') AS company, max(w.created_at) AS "lastAt"
+        count(w.id)::int AS cards, g.company_id AS "companyId", own.name AS company, max(w.created_at) AS "lastAt"
       FROM guests g LEFT JOIN guest_wallets w ON w.room_or_ref = g.id_no
-      LEFT JOIN companies c ON c.id = w.company_id
+      LEFT JOIN companies own ON own.id = g.company_id
       WHERE g.name ILIKE ${like} OR g.id_no ILIKE ${like} OR coalesce(g.phone,'') ILIKE ${like}
         OR EXISTS (SELECT 1 FROM guest_wallets x JOIN companies y ON y.id = x.company_id WHERE x.room_or_ref = g.id_no AND y.name ILIKE ${like})
-      GROUP BY g.id_no ORDER BY (g.id_no = ${q}) DESC, max(w.created_at) DESC NULLS LAST LIMIT 50`;
+        OR own.name ILIKE ${like}
+      GROUP BY g.id_no, own.name ORDER BY (g.id_no = ${q}) DESC, max(w.created_at) DESC NULLS LAST LIMIT 50`;
     return NextResponse.json(rows);
   }
 
@@ -40,7 +41,9 @@ export async function POST(req: Request) {
     if (text(b.phone) && !phone) throw new Error('That WhatsApp number does not look valid');
     const email = cleanEmail(b.email) || null;
     if (email && !isEmail(email)) throw new Error('That email address does not look valid');
-    const data = { idNo, name, phone, email, note: text(b.note) || null };
+    // Left out of the request means "keep it"; an empty value clears it.
+    const companyId = b.companyId === undefined ? undefined : text(b.companyId) || null;
+    const data = { idNo, name, phone, email, note: text(b.note) || null, companyId };
     if (idNo !== oldId && await prisma.guest.findUnique({ where: { idNo } })) throw new Error('Another guest already has this ID');
     if (oldId) await prisma.$transaction([
       prisma.guest.update({ where: { idNo: oldId }, data }),

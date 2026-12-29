@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/client';
 import { useLang } from './Lang';
 
-export type Guest = { idNo: string; name: string; phone: string | null; email: string | null; note: string | null; cards: number; lastAt: string | null; company?: string | null };
+export type Guest = { idNo: string; name: string; phone: string | null; email: string | null; note: string | null; cards: number; lastAt: string | null; company?: string | null; companyId?: string | null };
 
 function useGuests(q: string, on: boolean) {
   const [rows, setRows] = useState<Guest[]>([]);
@@ -27,7 +27,7 @@ export default function GuestPicker({ name, idNo, onPick }: { name: string; idNo
   const match = found.find((g) => (idNo.trim() ? g.idNo === idNo.trim() : g.name === name.trim()));
   const row = (g: Guest) => (
     <button type="button" key={g.idNo} onClick={() => { onPick(g); setOpen(false); }} className="flex w-full justify-between gap-3 p-2.5 text-start text-sm hover:bg-ink/5">
-      <span><b>{g.name}</b> <span className="text-ink/50">· {g.idNo}</span></span><span className="text-ink/50">{g.cards} {t('cards', 'كوبون')}</span>
+      <span><b>{g.name}</b> <span className="text-ink/50">· {g.idNo}{g.company ? ` · ${g.company}` : ''}</span></span><span className="text-ink/50">{g.cards} {t('cards', 'كوبون')}</span>
     </button>);
   return (
     <div className="space-y-2">

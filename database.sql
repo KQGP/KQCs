@@ -571,4 +571,13 @@ BEGIN RAISE EXCEPTION 'The audit log cannot be changed or deleted'; END $$;
 DROP TRIGGER IF EXISTS audit_log_no_change ON audit_log;
 CREATE TRIGGER audit_log_no_change BEFORE UPDATE OR DELETE ON audit_log FOR EACH ROW EXECUTE FUNCTION audit_log_frozen();
 COMMIT;
-```[cite: 1, 2, 3]
+
+
+-- ===== guest company =====
+BEGIN;
+ALTER TABLE guests ADD COLUMN IF NOT EXISTS company_id UUID REFERENCES companies(id) ON DELETE SET NULL;
+-- Existing guests get the company of their newest card.
+UPDATE guests g SET company_id = w.company_id
+  FROM (SELECT DISTINCT ON (room_or_ref) room_or_ref, company_id FROM guest_wallets ORDER BY room_or_ref, created_at DESC) w
+  WHERE w.room_or_ref = g.id_no AND g.company_id IS NULL;
+COMMIT;

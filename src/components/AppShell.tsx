@@ -92,7 +92,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
         <main className="min-w-0 flex-1 p-4 sm:p-8">
-          <div className="mx-auto max-w-6xl space-y-6">
+          <div className="mx-auto max-w-6xl space-y-6 has-[.wide-page]:max-w-[110rem]">
             {children}
           </div>
         </main>

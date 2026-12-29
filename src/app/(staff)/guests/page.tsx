@@ -10,7 +10,7 @@ import { useLive } from '@/lib/live';
 import type { Guest } from '@/components/GuestPicker';
 
 type Report = { totals: Record<'cards' | 'issued' | 'topups' | 'spent' | 'voided' | 'balance', number>; ops: { at: string; source: 'ours' | 'partners'; action: string; card: string; amount: string | null; by: string; note: string }[] };
-const EMPTY = { oldId: '', idNo: '', name: '', phone: '', email: '', note: '' };
+const EMPTY = { oldId: '', idNo: '', name: '', phone: '', email: '', note: '', companyId: '' };
 
 export default function Guests() {
   const { t } = useLang();
@@ -27,6 +27,8 @@ export default function Guests() {
   const [range, setRange] = useState({ from: `${today.slice(0, 4)}-01-01`, to: today });
   const [rep, setRep] = useState<Report | null>(null);
   const [form, setForm] = useState<typeof EMPTY | null>(null);
+  const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { void api('/api/companies?active=1&lite=1').then((r) => { if (r.ok) setCompanies(r.data); }); }, []);
 
   const load = useCallback(async () => { const r = await api(`/api/guests?q=${encodeURIComponent(q)}`, { noCache: true }); if (r.ok) setRows(r.data); }, [q]);
   const loadRep = useCallback(async () => {
@@ -87,7 +89,7 @@ export default function Guests() {
             {rows.map((g) => (
               <tr key={g.idNo} tabIndex={0} onClick={() => pick(g)} onKeyDown={(e) => e.key === 'Enter' && pick(g)} className={`cursor-pointer hover:bg-ink/5 ${sel?.idNo === g.idNo ? 'bg-ink/10' : ''}`}>
                 <td>{g.company ?? '—'}</td><td className="font-semibold">{g.name}</td><td>{g.idNo}</td><td>{g.cards}</td>
-                <td className="text-end"><button className="btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); setForm({ oldId: g.idNo, idNo: g.idNo, name: g.name, phone: g.phone ?? '', email: g.email ?? '', note: g.note ?? '' }); }}>{t('Edit', 'تعديل')}</button>{isAdmin && g.cards === 0 && <button className="btn-danger btn-sm ms-1" onClick={(e) => { e.stopPropagation(); void remove(g); }}>{t('Delete', 'حذف')}</button>}</td>
+                <td className="text-end"><button className="btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); setForm({ oldId: g.idNo, idNo: g.idNo, name: g.name, phone: g.phone ?? '', email: g.email ?? '', note: g.note ?? '', companyId: g.companyId ?? '' }); }}>{t('Edit', 'تعديل')}</button>{isAdmin && g.cards === 0 && <button className="btn-danger btn-sm ms-1" onClick={(e) => { e.stopPropagation(); void remove(g); }}>{t('Delete', 'حذف')}</button>}</td>
               </tr>))}
             {!rows.length && <tr><td colSpan={5} className="text-center text-ink/50">{t('No guests found.', 'لا يوجد ضيوف.')}</td></tr>}
           </tbody>
@@ -123,6 +125,14 @@ export default function Guests() {
         <Modal title={form.oldId ? t('Edit guest', 'تعديل ضيف') : t('Add guest', 'إضافة ضيف')} onClose={() => setForm(null)}>
           <form className="space-y-3" onSubmit={save}>
             {fields.map(([k, label]) => <Field key={k} label={label}><input className="input" required={k === 'name' || k === 'idNo'} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></Field>)}
+            <Field label={t('Company', 'الشركة')}>
+              <select className="input" value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}>
+                <option value="">—</option>
+                {/* A disabled company is not in the list; keep it selectable so saving does not drop it. */}
+                {form.companyId && !companies.some((c) => c.id === form.companyId) && <option value={form.companyId}>{rows.find((g) => g.idNo === form.oldId)?.company}</option>}
+                {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </Field>
             <div className="flex justify-end"><button className="btn">{t('Save', 'حفظ')}</button></div>
           </form>
         </Modal>)}
