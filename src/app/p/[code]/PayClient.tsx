@@ -42,7 +42,7 @@ export default function PayClient({ code, amount, merchant, state, cards }: Prop
 
           {success ? (
             <div role="status" className="mt-4">
-              <div className="text-5xl text-ok">✓</div>
+              <div className="tick mx-auto grid h-20 w-20 place-items-center rounded-full bg-ok text-5xl text-white">✓</div>
               <div className="text-2xl font-bold">{t('Paid', 'تم الدفع')}</div>
               {done && <div className="text-ink/60">{t('Remaining', 'المتبقي')}: <b dir="ltr">{done.balance} SAR</b></div>}
             </div>

@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { CountUp } from '@/components/ui';
 import QRCode from 'qrcode';
 import { Download } from 'lucide-react';
 import { useLang, LangToggle } from '@/components/Lang';
@@ -58,10 +59,10 @@ export default function PassCard({ token, qrValue, org, guest, company, room, wa
         </div>
 
         <section className="flex aspect-square flex-col overflow-hidden rounded-[2rem] bg-white shadow-xl">
-          <div className="bg-brand px-5 py-3 text-white">
+          <div className="shine overflow-hidden bg-brand px-5 py-3 text-white">
             <div className="truncate text-xs text-white/70">{company}</div>
             <div className="truncate font-bold">{guest}</div>
-            <div className="text-3xl font-bold tabular-nums" aria-label={`${t('Balance', 'الرصيد')} ${s.balance} SAR`}>{s.balance}<span className="ms-2 text-lg font-medium text-white/70">SAR</span></div>
+            <div className="text-3xl font-bold tabular-nums" aria-label={`${t('Balance', 'الرصيد')} ${s.balance} SAR`}><CountUp value={s.balance} /><span className="ms-2 text-lg font-medium text-white/70">SAR</span></div>
             <div className="text-xs text-white/80">{dead ? (s.status === 'SUSPENDED' ? (s.stopReason === 'CANCELLED' ? t('This coupon was cancelled', 'تم إلغاء هذه القسيمة') : t('This coupon is stopped for now. Please contact reception.', 'هذه القسيمة موقوفة حالياً. يرجى مراجعة الاستقبال.')) : t('This coupon has expired', 'انتهت صلاحية هذه القسيمة')) : `${t('Expires in', 'تنتهي خلال')} ${countdown(s.expiresAt, t)}`}</div>
           </div>
           <div className="flex min-h-0 flex-1 flex-col items-center p-2 text-center">

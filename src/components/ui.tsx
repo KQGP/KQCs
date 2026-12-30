@@ -1,5 +1,5 @@
 'use client';
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { useLang } from './Lang';
 import { noLeadingZero } from '@/lib/client';
@@ -30,12 +30,37 @@ export const Badge = ({ tone = 'muted', children }: { tone?: keyof typeof TONES;
 export const Skeleton = ({ className = '' }: { className?: string }) => <div aria-hidden="true" className={`animate-pulse rounded-lg bg-ink/10 ${className}`} />;
 export const Spinner = ({ size = 16 }: { size?: number }) => <Loader2 size={size} className="animate-spin" aria-label="Loading" />;
 
+/** Rolls a number from its old value to the new one. Anything that is not a plain number is shown as it is. */
+export function CountUp({ value }: { value: ReactNode }) {
+  const text = typeof value === 'string' || typeof value === 'number' ? String(value) : null;
+  const [shown, setShown] = useState(text);
+  const last = useRef(0);
+  useEffect(() => {
+    setShown(text);
+    if (text === null || !/^-?[\d,]+(\.\d+)?$/.test(text)) return;
+    const to = Number(text.replace(/,/g, '')), from = last.current, places = text.split('.')[1]?.length ?? 0;
+    last.current = to;
+    if (from === to || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let id = 0, start = 0;
+    const step = (now: number) => {
+      start ||= now;
+      const p = Math.min(1, (now - start) / 800);
+      // The last frame is the exact text from the server.
+      setShown(p === 1 ? text : (from + (to - from) * (1 - (1 - p) ** 3)).toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places, useGrouping: text.includes(',') }));
+      if (p < 1) id = requestAnimationFrame(step);
+    };
+    id = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(id);
+  }, [text]);
+  return <>{text === null ? value : shown}</>;
+}
+
 /** `value={null}` shows a skeleton while data is loading. */
 export const Stat = ({ label, value, unit, hint, tone }: { label: string; value: ReactNode | null; unit?: string; hint?: ReactNode; tone?: 'ok' | 'bad' | 'warn' }) => (
-  <div className="card relative overflow-hidden !p-5">
+  <div className="card stat relative overflow-hidden !p-5">
     <span aria-hidden="true" className="absolute -end-6 -top-6 h-16 w-16 rounded-full bg-brand/10" />
     <div className="text-sm font-medium text-ink/60">{label}</div>
-    {value === null ? <Skeleton className="mt-2 h-8 w-28" /> : <div className={`mt-1 text-2xl font-bold tabular-nums ${tone === 'ok' ? 'text-ok' : tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : ''}`}>{value}{unit && <span className="ms-1 text-sm font-medium text-ink/60">{unit}</span>}</div>}
+    {value === null ? <Skeleton className="mt-2 h-8 w-28" /> : <div className={`mt-1 text-2xl font-bold tabular-nums ${tone === 'ok' ? 'text-ok' : tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : ''}`}><CountUp value={value} />{unit && <span className="ms-1 text-sm font-medium text-ink/60">{unit}</span>}</div>}
     {hint && <div className="mt-0.5 text-xs text-ink/50">{hint}</div>}
   </div>
 );

@@ -39,8 +39,8 @@ export default function GuestPicker({ name, idNo, onPick }: { name: string; idNo
         : found.length > 0 && <div className="max-h-44 divide-y divide-ink/10 overflow-y-auto rounded-xl border border-ink/10">{found.slice(0, 6).map(row)}</div>}
       {open && (
         <div className="fixed inset-0 z-50">
-          <div className="absolute inset-0 bg-ink/50" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 end-0 flex w-80 max-w-[90%] flex-col gap-2 bg-white p-3 shadow-xl">
+          <div className="absolute inset-0 bg-ink/50 [animation:fade_.3s_ease_backwards]" onClick={() => setOpen(false)} />
+          <aside className="drawer absolute inset-y-0 end-0 flex w-80 max-w-[90%] flex-col gap-2 bg-white p-3 shadow-xl">
             <input autoFocus className="input" placeholder={t('Search name, ID or phone', 'ابحث بالاسم أو الهوية أو الجوال')} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />
             <div className="min-h-0 flex-1 divide-y divide-ink/10 overflow-y-auto">{list.map(row)}</div>
           </aside>

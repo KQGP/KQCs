@@ -422,7 +422,7 @@ function Cashier() {
     const ok = res.status === 'APPROVED';
     return (
       <main role="alert" className={`flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center text-white ${ok ? 'bg-ok' : 'bg-bad'}`}>
-        <div className="grid h-24 w-24 place-items-center rounded-full bg-white/20 text-6xl font-bold">{ok ? '✓' : '✕'}</div>
+        <div className="tick grid h-24 w-24 place-items-center rounded-full bg-white/20 text-6xl font-bold">{ok ? '✓' : '✕'}</div>
         <div className="text-4xl font-extrabold tracking-tight">{ok ? t('APPROVED', 'تمت الموافقة') : t('DECLINED', 'مرفوض')}</div>
         {res.guestName && <div className="text-xl font-medium opacity-90">{res.guestName}</div>}
         {ok ? (<>

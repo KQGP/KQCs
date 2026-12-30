@@ -22,7 +22,7 @@ function Bars({ points, t }: { points: O['points']; t: (a: string, b: string) =>
   return (
     <div>
       <div className="flex h-44 items-end gap-0.5" role="img" aria-label={t('Spending per day', 'الإنفاق يومياً')}>
-        {points.map((p) => <div key={p.label} className="flex h-full flex-1 items-end" title={`${p.label}: ${money(p.value)} SAR · ${p.purchases} ${t('purchases', 'عملية')}`}><div className="w-full rounded-t bg-brand/80 transition hover:bg-brand" style={{ height: `${p.value > 0 ? Math.max(3, (p.value / max) * 100) : 0}%` }} /></div>)}
+        {points.map((p) => <div key={p.label} className="flex h-full flex-1 items-end" title={`${p.label}: ${money(p.value)} SAR · ${p.purchases} ${t('purchases', 'عملية')}`}><div className="bar w-full rounded-t bg-brand/80 transition hover:bg-brand" style={{ height: `${p.value > 0 ? Math.max(3, (p.value / max) * 100) : 0}%` }} /></div>)}
       </div>
       {/* Follows the bars' direction (right to left in Arabic); only each date itself is kept left to right. */}
       <div className="mt-1 flex justify-between text-xs text-ink/50"><span dir="ltr">{points[0].label}</span><span dir="ltr">{points[points.length - 1].label}</span></div>

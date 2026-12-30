@@ -44,3 +44,58 @@
 ::-webkit-scrollbar-thumb:hover { background-color: rgb(var(--brand) / .65); }
 aside ::-webkit-scrollbar-thumb { background-color: rgb(255 255 255 / .2); }
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: rgb(var(--brand) / .4) transparent; } }
+
+/* ---------- Motion ----------
+   Uses translate/scale (not transform) and "backwards" fill, so nothing is left behind after an
+   animation: popups stay full screen. The reduced-motion rule above switches all of it off. */
+:root { --ease: cubic-bezier(.22, 1, .36, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); }
+@keyframes rise  { from { opacity: 0; translate: 0 16px; } }
+@keyframes fade  { from { opacity: 0; } }
+@keyframes pop   { from { opacity: 0; scale: .6; } }
+@keyframes zoom  { from { opacity: 0; scale: .94; translate: 0 12px; } }
+@keyframes sheet { from { translate: 0 100%; } }
+@keyframes grow  { from { scale: 1 0; } }
+@keyframes ring  { from { box-shadow: 0 0 0 0 rgb(255 255 255 / .6); } to { box-shadow: 0 0 0 36px rgb(255 255 255 / 0); } }
+@keyframes shine { from { translate: -120% 0; } 60%, to { translate: 220% 0; } }
+
+/* Page blocks arrive one after another. */
+main > div > *, main > section, .enter > * { animation: rise .55s var(--ease) backwards; }
+main > div > :nth-child(2), .enter > :nth-child(2) { animation-delay: .07s; }
+main > div > :nth-child(3), .enter > :nth-child(3) { animation-delay: .14s; }
+main > div > :nth-child(n+4), .enter > :nth-child(n+4) { animation-delay: .21s; }
+
+/* Rows slide in, also when a new record appears by live refresh. */
+.tbl tbody tr { animation: rise .45s var(--ease) backwards; transition: background-color .2s; }
+.tbl tbody tr:nth-child(2) { animation-delay: .04s; } .tbl tbody tr:nth-child(3) { animation-delay: .08s; }
+.tbl tbody tr:nth-child(4) { animation-delay: .12s; } .tbl tbody tr:nth-child(n+5) { animation-delay: .16s; }
+
+/* Popups and messages. */
+[role='dialog'] { animation: fade .25s ease backwards; backdrop-filter: blur(3px); }
+[role='dialog'] > div { animation: sheet .45s var(--ease) backwards; }
+@media (min-width: 640px) { [role='dialog'] > div { animation: zoom .4s var(--spring) backwards; } }
+[role='status'][aria-live] > div { animation: zoom .4s var(--spring) backwards; }
+
+/* Buttons, fields, stat cards, menu. */
+.btn, .btn-ghost, .btn-danger { transition: all .25s var(--ease); }
+@media (hover: hover) {
+  .btn:hover, .btn-ghost:hover, .btn-danger:hover { translate: 0 -2px; }
+  .btn:hover { box-shadow: 0 10px 20px -10px rgb(var(--brand) / .7); }
+  .stat { transition: translate .3s var(--ease), box-shadow .3s; }
+  .stat:hover { translate: 0 -4px; box-shadow: 0 18px 36px -18px rgb(var(--brand) / .55); }
+  aside nav a:hover { translate: 4px 0; } [dir='rtl'] aside nav a:hover { translate: -4px 0; }
+}
+aside nav a { transition: all .25s var(--ease); }
+aside nav a[aria-current='page'] > :first-child { animation: pop .45s var(--spring) backwards; }
+.input:focus { box-shadow: 0 0 0 4px rgb(var(--brand) / .12); }
+
+/* Chart, payment result, guest card. */
+.bar { transform-origin: bottom; animation: grow .8s var(--ease) backwards; }
+.tick { animation: pop .55s var(--spring) backwards, ring .9s ease-out .35s; }
+.shine { position: relative; }
+.shine::after { content: ''; position: absolute; inset: 0; pointer-events: none; width: 50%;
+  background: linear-gradient(100deg, transparent, rgb(255 255 255 / .28), transparent); translate: -120% 0; animation: shine 3.5s ease-in-out .6s 2; }
+
+/* Guest list drawer slides in from its own side. */
+@keyframes slide { from { translate: var(--from) 0; } }
+.drawer { --from: 100%; animation: slide .45s var(--ease) backwards; }
+[dir='rtl'] .drawer { --from: -100%; }
