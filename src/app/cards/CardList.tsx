@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLang, LangToggle } from '@/components/Lang';
 import type { MyCard } from '@/lib/customer-device';
 import { cardLabel } from '@/lib/card-no';
+import { pollWhileVisible } from '@/lib/poll';
 
 export default function CardList({ cards: initial }: { cards: MyCard[] }) {
   const { t, lang } = useLang();
@@ -19,10 +20,9 @@ export default function CardList({ cards: initial }: { cards: MyCard[] }) {
   }, []);
   useEffect(() => {
     void load(); // also covers coming back with the Back button
-    const poll = setInterval(load, 2000), clock = setInterval(() => setNow(Date.now()), 1000);
-    document.addEventListener('visibilitychange', load);
+    const stop = pollWhileVisible(load), clock = setInterval(() => setNow(Date.now()), 1000);
     window.addEventListener('pageshow', load);
-    return () => { clearInterval(poll); clearInterval(clock); document.removeEventListener('visibilitychange', load); window.removeEventListener('pageshow', load); };
+    return () => { stop(); clearInterval(clock); window.removeEventListener('pageshow', load); };
   }, [load]);
   // Leaves the list at the exact moment it expires, even with no connection.
   const cards = all.filter((c) => !now || new Date(c.expiresAt).getTime() > now);

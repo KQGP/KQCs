@@ -4,6 +4,7 @@ import { CountUp } from '@/components/ui';
 import QRCode from 'qrcode';
 import { Download } from 'lucide-react';
 import { useLang, LangToggle } from '@/components/Lang';
+import { pollWhileVisible } from '@/lib/poll';
 
 type H = { id: string; at: string; amount: string; restaurant: string; cancelled: boolean };
 type S = { balance: string; status: string; stopReason: string | null; expiresAt: string; history: H[] };
@@ -43,10 +44,8 @@ export default function PassCard({ token, cardNo, qrValue, org, guest, company, 
       } catch { /* offline: try again */ }
       busy = false;
     };
-    const onVisible = () => { if (document.visibilityState === 'visible') void poll(); };
-    document.addEventListener('visibilitychange', onVisible);
-    const a = setInterval(poll, 2000), b = setInterval(() => tick((n) => n + 1), 30000);
-    return () => { document.removeEventListener('visibilitychange', onVisible); clearInterval(a); clearInterval(b); };
+    const stop = pollWhileVisible(poll), b = setInterval(() => tick((n) => n + 1), 30000);
+    return () => { stop(); clearInterval(b); };
   }, [token]);
   const dead = s.status !== 'ACTIVE';
 

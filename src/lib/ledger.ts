@@ -93,7 +93,7 @@ export async function payRequest(p: { code: string; walletId: string; deviceId: 
       const done = r.device_id === p.deviceId && r.tx_id ? await tx.transaction.findUnique({ where: { id: r.tx_id } }) : null;
       return done ? { status: 'APPROVED', amount: fmt(done.amount), balanceAfter: fmt(done.balanceAfter), replay: true } : no('This payment was already made');
     }
-    if (r.status !== 'PENDING' || r.expires_at.getTime() <= Date.now()) return no('This payment link has expired. Ask the cashier for a new one.');
+    if (r.status !== 'PENDING' || r.expires_at.getTime() <= Date.now()) return no('This payment link is closed. Ask the cashier for a new one.');
     const merchant = await tx.restaurant.findUnique({ where: { id: r.restaurant_id }, select: { active: true } });
     if (!merchant?.active) return no('This partner cannot take payments right now');
 

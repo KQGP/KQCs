@@ -686,13 +686,12 @@ Changing `JWT_SECRET` signs everyone out and invalidates issued QR codes and lin
 
 ### First installation
 
-1. Create the database, then run `database.sql` in its SQL editor after deleting the stray last line.
+1. Create the database, then run all of `database.sql` in its SQL editor. The same file upgrades an existing database.
 2. Copy `.env.example` to `.env` and fill it in.
 3. Run `npm install`, then `npm run dev` to try it locally.
 4. Deploy to Vercel with the same settings. The build runs `prisma generate && next build`.
 5. Sign in as `owner`, then create staff, companies and partners.
 
-`npm run db:seed` adds demo data with a weak password. Do not run it on the live database.
 
 ### Daily operations
 
@@ -742,5 +741,4 @@ The built-in self-test passed on the current code, but it does not cover chargin
 - The server region is Sydney (`syd1`). If users and the database are in or near Saudi Arabia, a closer region would likely be faster.
 - Undo ownership is matched by the cashier’s name. Partner users who already share a name should be recreated with different ones.
 - After 10 minutes a charge cannot be undone from any screen.
-- `database.sql` ends with a stray line 574 that causes a syntax error.
 - The code refers to a README and firmware notes that are not in the project.

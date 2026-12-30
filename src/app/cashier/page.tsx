@@ -14,6 +14,15 @@ type Row = { id: string; at: string; guest: string; room: string; cardNo: number
 type Hist = { payable: string; totals: { purchases: number; amount: string; undone: number; declined: number }; count: number; page: number; pages: number; rows: Row[] };
 type Pay = { restaurant: string; owed: string; paidTotal: string; rows: { id: string; number: number; at: string; amount: string; note: string | null }[] };
 
+/** A random name for this device, so it can void its own earlier link. */
+function tillId() {
+  try {
+    const id = localStorage.getItem('kqcs-till') ?? crypto.randomUUID();
+    localStorage.setItem('kqcs-till', id);
+    return id;
+  } catch { return undefined; }
+}
+
 export default function CashierPage() {
   return <DeviceProvider><Cashier /></DeviceProvider>;
 }
@@ -21,6 +30,13 @@ export default function CashierPage() {
 type Charge = { status: 'PENDING' | 'PAID' | 'CANCELLED'; amount: string; txId: string; guest: string };
 
 function Cashier() {
+  const openLink = useRef(''); // the last payment link made here
+  // Leaving this screen by any route (Back, reload, closing the tab) voids an unpaid link. A paid one is unaffected.
+  useEffect(() => {
+    const drop = () => { if (openLink.current) void fetch(`/api/terminal/charge/${openLink.current}`, { method: 'DELETE', keepalive: true }).catch(() => {}); };
+    window.addEventListener('pagehide', drop);
+    return () => { window.removeEventListener('pagehide', drop); drop(); };
+  }, []);
   const dev = useDevice();
   const [chargeId, setChargeId] = useState('');
   const [camOn, setCamOn] = useState(true);
@@ -265,8 +281,8 @@ function Cashier() {
     if (dev.status !== 'ready') { setTap('off'); return; }
     setTap('sending');
     const current = () => session.current === ses && !ses.busy;
-    const created = api<{ id: string; url: string; error?: string }>('/api/terminal/charge', { body: { amount } });
-    ses.charge = created.then((r) => (r.ok ? r.data.id : null), () => null);
+    const created = api<{ id: string; url: string; error?: string }>('/api/terminal/charge', { body: { amount, till: tillId() } });
+    ses.charge = created.then((r) => (r.ok ? (openLink.current = r.data.id) : null), () => null);
     void (async () => {
       try {
         const r = await created;
@@ -324,9 +340,9 @@ function Cashier() {
           if (r.ok) settleRef.current(r.data, false); else if (r.status === 401) setShop(null);
         }
       } catch { /* try again on the next tick */ }
-      if (live) timer = setTimeout(check, 1000);
+      if (live) timer = setTimeout(check, 2000);
     };
-    timer = setTimeout(check, 1000);
+    timer = setTimeout(check, 2000);
     return () => { live = false; clearTimeout(timer); };
   }, [chargeId]);
 

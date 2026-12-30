@@ -14,5 +14,5 @@ export default async function PayPage(props: { params: Promise<{ code: string }>
   const dev = await currentDevice();
   const paid = r.status === 'PAID';
   const state = paid ? (dev && r.deviceId === dev.id ? 'MINE' : 'PAID') : r.status !== 'PENDING' || r.expiresAt.getTime() <= Date.now() ? 'CLOSED' : 'OPEN';
-  return <PayClient code={params.code} amount={fmt(r.amount)} merchant={r.restaurant.name} state={state} cards={dev && state === 'OPEN' ? await deviceCards(dev.id) : []} />;
+  return <PayClient code={params.code} amount={fmt(r.amount)} merchant={r.restaurant.name} state={state} paidAt={state === 'MINE' && r.paidAt ? r.paidAt.toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', dateStyle: 'medium', timeStyle: 'short' }) : ''} cards={dev && state === 'OPEN' ? await deviceCards(dev.id) : []} />;
 }

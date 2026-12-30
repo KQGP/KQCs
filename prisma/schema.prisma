@@ -238,6 +238,7 @@ model DeviceCard {
 }
 
 model PaymentRequest {
+  tillId       String?   @map("till_id")
   id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   code         String     @unique
   restaurantId String     @map("restaurant_id") @db.Uuid

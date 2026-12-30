@@ -1,14 +1,14 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLang, LangToggle } from '@/components/Lang';
 import type { MyCard } from '@/lib/customer-device';
 import { cardLabel } from '@/lib/card-no';
 
-type Props = { code: string; amount: string; merchant: string; state: 'OPEN' | 'MINE' | 'PAID' | 'CLOSED'; cards: MyCard[] };
+type Props = { code: string; amount: string; merchant: string; state: 'OPEN' | 'MINE' | 'PAID' | 'CLOSED'; cards: MyCard[]; paidAt: string };
 
-export default function PayClient({ code, amount, merchant, state, cards }: Props) {
+export default function PayClient({ code, amount, merchant, state, cards, paidAt }: Props) {
   const { t } = useLang();
   const router = useRouter();
   const payable = cards.filter((c) => !c.stopped && Number(c.balance) >= Number(amount));
@@ -18,13 +18,21 @@ export default function PayClient({ code, amount, merchant, state, cards }: Prop
   const [done, setDone] = useState<{ balance: string } | null>(null);
   const selected = payable.find((c) => c.id === chosen) ?? payable[0];
 
+  // Coming back with Back must show the link's state now, never an old success screen or pay button.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => { if (e.persisted) { setDone(null); router.refresh(); } };
+    window.addEventListener('pageshow', back);
+    return () => window.removeEventListener('pageshow', back);
+  }, [router]);
+
   async function pay() {
     if (!selected) return;
     setBusy(true); setError('');
     try {
       const r = await fetch(`/api/p/${code}/pay`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ walletId: selected.id }) });
       const j = await r.json().catch(() => ({}));
-      if (j.status === 'APPROVED') setDone({ balance: j.balanceAfter });
+      if (j.status === 'APPROVED' && j.replay) router.refresh(); // paid earlier: show the closed page
+      else if (j.status === 'APPROVED') setDone({ balance: j.balanceAfter });
       else { setError(j.reason ?? j.error ?? t('Not paid. Try again.', 'لم يتم الدفع. حاول مرة أخرى.')); router.refresh(); }
     } catch {
       setError(t('No connection. Tap again, you are charged only once.', 'لا يوجد اتصال. اضغط مرة أخرى، يتم الخصم مرة واحدة فقط.'));
@@ -32,7 +40,7 @@ export default function PayClient({ code, amount, merchant, state, cards }: Prop
     setBusy(false);
   }
 
-  const success = done || state === 'MINE';
+  const success = !!done; // the green tick appears only at the moment of paying
   return (
     <main className={`flex min-h-[100dvh] flex-col justify-center p-4 ${success ? 'bg-ok' : 'bg-ink'}`}>
       <div className="mx-auto w-full max-w-sm space-y-3">
@@ -47,8 +55,13 @@ export default function PayClient({ code, amount, merchant, state, cards }: Prop
               <div className="text-2xl font-bold">{t('Paid', 'تم الدفع')}</div>
               {done && <div className="text-ink/60">{t('Remaining', 'المتبقي')}: <b dir="ltr">{done.balance} SAR</b></div>}
             </div>
+          ) : state === 'MINE' ? (
+            <div className="mt-4">
+              <p className="font-semibold">{t('Already paid. This link is closed.', 'تم الدفع مسبقاً. هذا الرابط مغلق.')}</p>
+              <p className="text-sm text-ink/60" dir="ltr">{paidAt}</p>
+            </div>
           ) : state !== 'OPEN' ? (
-            <p className="mt-4 font-semibold">{state === 'PAID' ? t('This payment was already made.', 'تم هذا الدفع مسبقاً.') : t('This payment link has expired. Ask the cashier for a new one.', 'انتهت صلاحية رابط الدفع. اطلب رابطاً جديداً من الكاشير.')}</p>
+            <p className="mt-4 font-semibold">{state === 'PAID' ? t('Already paid. This link is closed.', 'تم الدفع مسبقاً. هذا الرابط مغلق.') : t('This payment link is closed. Ask the cashier for a new one.', 'رابط الدفع مغلق. اطلب رابطاً جديداً من الكاشير.')}</p>
           ) : (
             <>
               {cards.length > 0 && (

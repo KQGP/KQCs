@@ -1,14 +1,12 @@
--- KQCs complete database for a NEW, EMPTY project (structure and chart of accounts; no customer data).
--- Paste into the Supabase SQL Editor and run once.
-
-DO $$ BEGIN IF to_regclass('public.restaurants') IS NOT NULL THEN RAISE EXCEPTION 'This database is not empty. Run this file only on a new one.'; END IF; END $$;
+-- KQCs database: the only SQL file. Use it for a NEW project and to UPGRADE an existing one.
+-- Paste all of it into the Supabase SQL Editor and run. Safe to run more than once. Back up first.
 
 -- ===== 0001_init =====
-CREATE TYPE "WalletStatus" AS ENUM ('ACTIVE', 'EXPIRED', 'SUSPENDED');
-CREATE TYPE "TxType" AS ENUM ('ISSUANCE', 'REDEMPTION', 'EXPIRY_VOID');
-CREATE TYPE "TxStatus" AS ENUM ('APPROVED', 'DECLINED');
+DO $$ BEGIN CREATE TYPE "WalletStatus" AS ENUM ('ACTIVE', 'EXPIRED', 'SUSPENDED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE "TxType" AS ENUM ('ISSUANCE', 'REDEMPTION', 'EXPIRY_VOID'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE "TxStatus" AS ENUM ('APPROVED', 'DECLINED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
-CREATE TABLE "companies" (
+CREATE TABLE IF NOT EXISTS "companies" (
   "id" UUID NOT NULL DEFAULT gen_random_uuid(),
   "name" TEXT NOT NULL,
   "contact_email" TEXT NOT NULL,
@@ -17,7 +15,7 @@ CREATE TABLE "companies" (
   CONSTRAINT "companies_pkey" PRIMARY KEY ("id")
 );
 
-CREATE TABLE "guest_wallets" (
+CREATE TABLE IF NOT EXISTS "guest_wallets" (
   "id" UUID NOT NULL DEFAULT gen_random_uuid(),
   "pass_token" TEXT NOT NULL,
   "serial_number" TEXT NOT NULL,
@@ -36,12 +34,12 @@ CREATE TABLE "guest_wallets" (
   CONSTRAINT "guest_wallets_balance_nonneg" CHECK ("current_balance" >= 0),
   CONSTRAINT "guest_wallets_company_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
-CREATE UNIQUE INDEX "guest_wallets_pass_token_key" ON "guest_wallets"("pass_token");
-CREATE UNIQUE INDEX "guest_wallets_serial_number_key" ON "guest_wallets"("serial_number");
-CREATE INDEX "guest_wallets_company_id_idx" ON "guest_wallets"("company_id");
-CREATE INDEX "guest_wallets_status_expires_at_idx" ON "guest_wallets"("status", "expires_at");
+CREATE UNIQUE INDEX IF NOT EXISTS "guest_wallets_pass_token_key" ON "guest_wallets"("pass_token");
+CREATE UNIQUE INDEX IF NOT EXISTS "guest_wallets_serial_number_key" ON "guest_wallets"("serial_number");
+CREATE INDEX IF NOT EXISTS "guest_wallets_company_id_idx" ON "guest_wallets"("company_id");
+CREATE INDEX IF NOT EXISTS "guest_wallets_status_expires_at_idx" ON "guest_wallets"("status", "expires_at");
 
-CREATE TABLE "restaurants" (
+CREATE TABLE IF NOT EXISTS "restaurants" (
   "id" UUID NOT NULL DEFAULT gen_random_uuid(),
   "name" TEXT NOT NULL,
   "pin_code" TEXT NOT NULL,
@@ -51,7 +49,7 @@ CREATE TABLE "restaurants" (
   CONSTRAINT "restaurants_payable_nonneg" CHECK ("payable_balance" >= 0)
 );
 
-CREATE TABLE "transactions" (
+CREATE TABLE IF NOT EXISTS "transactions" (
   "id" UUID NOT NULL DEFAULT gen_random_uuid(),
   "idempotency_key" TEXT NOT NULL,
   "wallet_id" UUID NOT NULL,
@@ -67,14 +65,15 @@ CREATE TABLE "transactions" (
   CONSTRAINT "transactions_wallet_fkey" FOREIGN KEY ("wallet_id") REFERENCES "guest_wallets"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "transactions_restaurant_fkey" FOREIGN KEY ("restaurant_id") REFERENCES "restaurants"("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
-CREATE UNIQUE INDEX "transactions_idempotency_key_key" ON "transactions"("idempotency_key");
-CREATE INDEX "transactions_wallet_id_idx" ON "transactions"("wallet_id");
-CREATE INDEX "transactions_restaurant_id_created_at_idx" ON "transactions"("restaurant_id", "created_at");
-CREATE INDEX "transactions_created_at_idx" ON "transactions"("created_at");
+CREATE UNIQUE INDEX IF NOT EXISTS "transactions_idempotency_key_key" ON "transactions"("idempotency_key");
+CREATE INDEX IF NOT EXISTS "transactions_wallet_id_idx" ON "transactions"("wallet_id");
+CREATE INDEX IF NOT EXISTS "transactions_restaurant_id_created_at_idx" ON "transactions"("restaurant_id", "created_at");
+CREATE INDEX IF NOT EXISTS "transactions_created_at_idx" ON "transactions"("created_at");
 
 -- Audit trail is append-only: block UPDATE/DELETE on transactions.
 CREATE OR REPLACE FUNCTION transactions_immutable() RETURNS trigger AS $$
 BEGIN RAISE EXCEPTION 'transactions is append-only'; END; $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS transactions_no_update ON "transactions";
 CREATE TRIGGER transactions_no_update BEFORE UPDATE OR DELETE ON "transactions"
 FOR EACH ROW EXECUTE FUNCTION transactions_immutable();
 
@@ -558,7 +557,8 @@ CREATE INDEX IF NOT EXISTS guest_wallets_ref_idx ON guest_wallets (room_or_ref);
 UPDATE guest_wallets SET room_or_ref = trim(room_or_ref) WHERE room_or_ref <> trim(room_or_ref);
 INSERT INTO guests (id_no, name, phone, email, created_at)
   SELECT DISTINCT ON (room_or_ref) room_or_ref, guest_name, phone, email, created_at
-  FROM guest_wallets ORDER BY room_or_ref, created_at DESC
+  FROM guest_wallets WHERE NOT EXISTS (SELECT 1 FROM guests) -- first upgrade only: deleted guests stay deleted
+  ORDER BY room_or_ref, created_at DESC
   ON CONFLICT DO NOTHING;
 COMMIT;
 
@@ -597,3 +597,9 @@ ALTER TABLE guest_wallets ALTER COLUMN card_no SET DEFAULT nextval('guest_wallet
 ALTER TABLE guest_wallets ALTER COLUMN card_no SET NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS guest_wallets_card_no_key ON guest_wallets (card_no);
 COMMIT;
+
+
+-- ===== payment link per till =====
+-- A new payment on the same till voids that till's earlier unpaid link.
+ALTER TABLE payment_requests ADD COLUMN IF NOT EXISTS till_id TEXT;
+CREATE INDEX IF NOT EXISTS payment_requests_open_till_idx ON payment_requests (restaurant_id, till_id) WHERE status = 'PENDING';
