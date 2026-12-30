@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLang, LangToggle } from '@/components/Lang';
 import type { MyCard } from '@/lib/customer-device';
+import { cardLabel } from '@/lib/card-no';
 
 type Props = { code: string; amount: string; merchant: string; state: 'OPEN' | 'MINE' | 'PAID' | 'CLOSED'; cards: MyCard[] };
 
@@ -58,7 +59,7 @@ export default function PayClient({ code, amount, merchant, state, cards }: Prop
                     return (
                       <label key={c.id} className={`flex items-center gap-3 rounded-2xl border p-3 ${selected?.id === c.id ? 'border-brand bg-brand/5' : 'border-ink/15'} ${ok ? '' : 'opacity-50'}`}>
                         <input type="radio" name="card" className="h-4 w-4 accent-brand" disabled={!ok} checked={selected?.id === c.id} onChange={() => setChosen(c.id)} />
-                        <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{c.guest}</span><span className="block truncate text-xs text-ink/50">{c.company} · {c.room}{c.stopped ? ` · ${t('Stopped', 'موقوفة')}` : !ok ? ` · ${t('Not enough balance', 'الرصيد غير كافٍ')}` : ''}</span></span>
+                        <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{c.guest}</span><span className="block truncate text-xs text-ink/50">{cardLabel(c.cardNo)} · {c.company} · {c.room}{c.stopped ? ` · ${t('Stopped', 'موقوفة')}` : !ok ? ` · ${t('Not enough balance', 'الرصيد غير كافٍ')}` : ''}</span></span>
                         <b className="tabular-nums" dir="ltr">{c.balance}</b>
                       </label>
                     );

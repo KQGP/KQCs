@@ -12,7 +12,7 @@ const COOKIE = 'kqcs_dev';
 const hash = (k: string) => crypto.createHash('sha256').update(k).digest('hex');
 const readKey = async () => { const k = (await cookies()).get(COOKIE)?.value; return k && /^[A-Za-z0-9_-]{43}$/.test(k) ? k : null; };
 
-export type MyCard = { id: string; token: string; guest: string; room: string; company: string; balance: string; expiresAt: string; stopped: boolean; phones: number };
+export type MyCard = { id: string; cardNo: number; token: string; guest: string; room: string; company: string; balance: string; expiresAt: string; stopped: boolean; phones: number };
 
 export async function currentDevice(): Promise<{ id: string; key: string } | null> {
   const key = await readKey();
@@ -52,5 +52,5 @@ export async function deviceCards(deviceId: string): Promise<MyCard[]> {
   });
   return rows
     .filter(({ qrVersion, wallet: w }) => qrVersion === w.qrVersion && w.stopReason !== 'CANCELLED')
-    .map(({ wallet: w }) => ({ id: w.id, token: w.passToken, guest: w.guestName, room: w.roomOrRef, company: w.company.name, balance: fmt(w.currentBalance), expiresAt: w.expiresAt.toISOString(), stopped: w.status === 'SUSPENDED', phones: w.devices.filter((d) => d.qrVersion === w.qrVersion).length }));
+    .map(({ wallet: w }) => ({ id: w.id, cardNo: w.cardNo, token: w.passToken, guest: w.guestName, room: w.roomOrRef, company: w.company.name, balance: fmt(w.currentBalance), expiresAt: w.expiresAt.toISOString(), stopped: w.status === 'SUSPENDED', phones: w.devices.filter((d) => d.qrVersion === w.qrVersion).length }));
 }

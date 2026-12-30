@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db';
 import { audit, guard } from '@/lib/auth';
 import { guestReport } from '@/lib/guest-report';
 import { cleanEmail, isEmail, normalizePhone } from '@/lib/contact';
+import { publicError } from '@/lib/errors';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
     await audit(g.s, oldId ? 'guest.update' : 'guest.create', `${name} (${idNo})`, oldId && oldId !== idNo ? { oldId } : undefined);
     return NextResponse.json({ ok: true });
   } catch (e: any) {
-    return NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
+    return NextResponse.json({ error: publicError(e) }, { status: 400 });
   }
 }
 

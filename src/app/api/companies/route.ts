@@ -3,9 +3,9 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { fmt } from '@/lib/money';
 import { audit, guard } from '@/lib/auth';
-import { syncWallets } from '@/lib/wallet-sync';
+import { publicError } from '@/lib/errors';
 export const dynamic = 'force-dynamic';
-const fail = (e: any) => NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
+const fail = (e: any) => NextResponse.json({ error: publicError(e) }, { status: 400 });
 
 type CompanyRow = {
   id: string;
@@ -109,7 +109,6 @@ export async function PATCH(req: Request) {
     if (b.contactEmail !== undefined) { data.contactEmail = String(b.contactEmail).trim(); actions.push('company.update'); }
     if (b.creditLimit !== undefined) { if (!(Number(b.creditLimit) >= 0)) throw new Error('Invalid credit limit'); data.creditLimit = String(b.creditLimit); actions.push('company.update'); }
     let cards = 0;
-    let changed: string[] = [];
     const now = new Date();
     if (b.active !== undefined && !!b.active !== cur.active) {
       if (b.active && cur.archivedAt) throw new Error('This company is archived. Ask the owner to restore it first.');
@@ -120,15 +119,12 @@ export async function PATCH(req: Request) {
     await prisma.$transaction(async (tx) => {
       await tx.company.update({ where: { id: cur.id }, data });
       if (data.active === false && b.stopCards) {
-        changed = (await tx.guestWallet.findMany({ where: { companyId: cur.id, status: 'ACTIVE' }, select: { id: true } })).map((x) => x.id);
         cards = (await tx.guestWallet.updateMany({ where: { companyId: cur.id, status: 'ACTIVE' }, data: { status: 'SUSPENDED', stopReason: 'COMPANY', updatedAt: now } })).count;
       }
       if (data.active === true && b.resumeCards) {
-        changed = (await tx.guestWallet.findMany({ where: { companyId: cur.id, status: 'SUSPENDED', stopReason: 'COMPANY', expiresAt: { gt: now } }, select: { id: true } })).map((x) => x.id);
         cards = (await tx.guestWallet.updateMany({ where: { companyId: cur.id, status: 'SUSPENDED', stopReason: 'COMPANY', expiresAt: { gt: now } }, data: { status: 'ACTIVE', stopReason: null, updatedAt: now } })).count;
       }
     }, { maxWait: 10_000, timeout: 20_000 });
-    syncWallets(changed);
     for (const a of new Set(actions)) await audit(g.s, a, cur.name, a === 'company.disable' || a === 'company.enable' ? { cardsChanged: cards } : undefined);
     return NextResponse.json({ ok: true, cards });
   } catch (e) { return fail(e); }

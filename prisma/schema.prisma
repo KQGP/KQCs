@@ -57,6 +57,7 @@ model Company {
 
 model GuestWallet {
   id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cardNo         Int           @unique @default(autoincrement()) @map("card_no")
   passToken      String        @unique @map("pass_token")
   serialNumber   String        @unique @map("serial_number")
   pushToken      String?       @map("push_token")
@@ -72,7 +73,6 @@ model GuestWallet {
   phone          String?
   email          String?
   note           String?
-  walletAddedAt  DateTime?     @map("wallet_added_at") @db.Timestamptz(3)
   status         WalletStatus  @default(ACTIVE)
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime      @default(now()) @map("updated_at") @db.Timestamptz(3)

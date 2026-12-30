@@ -8,7 +8,7 @@ import DeviceChip from './DeviceChip';
 import { api, clearApiCache } from '@/lib/client';
 
 type Role = 'ADMIN' | 'ACCOUNTANT' | 'STAFF';
-export type Me = { name: string; role: Role; owner: boolean; org: string; emailEnabled: boolean; walletEnabled: boolean };
+export type Me = { name: string; role: Role; owner: boolean; org: string; emailEnabled: boolean; };
 type Item = { href: string; label: string; Icon: LucideIcon };
 
 /** Each section has its own colour (RGB); it drives `brand` for everything on that page. */

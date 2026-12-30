@@ -11,9 +11,10 @@ import { DataTable, type Col } from '@/components/DataTable';
 import { Badge, BusyButton, Field, Modal, PageHeader, Stat, useUI } from '@/components/ui';
 import { api, getCached, money, noLeadingZero, useRefetchOnFocus } from '@/lib/client';
 import { useLive } from '@/lib/live';
+import { cardLabel } from '@/lib/card-no';
 
 type Co = { id: string; name: string };
-type W = { id: string; guestName: string; roomOrRef: string; company: string; balance: string; initial: string; status: string; stopReason: string | null; phone: string | null; email: string | null; expiresAt: string; phones: number };
+type W = { id: string; cardNo: number; guestName: string; roomOrRef: string; company: string; balance: string; initial: string; status: string; stopReason: string | null; phone: string | null; email: string | null; expiresAt: string; phones: number };
 type Tx = { id: string; at: string; type: string; amount: string; status: string; restaurant: string | null; reason: string | null; actor: string | null; cancelled: { at: string; by: string | null; creditReturned: boolean } | null };
 type Detail = { url: string; wallet: Omit<W, 'initial'> & { initial: string; token: string }; transactions: Tx[] };
 
@@ -32,12 +33,16 @@ export default function Hotel() {
   const [view, setView] = useState<'active' | 'paused' | 'expired' | 'cancelled' | 'all'>('active');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
-  const listUrl = `/api/passes/list?status=${view}&q=${encodeURIComponent(q)}&page=${page}`;
+  const NO_FILTER = { company: '', dateField: 'created', from: '', to: '', sort: 'newest' };
+  const [flt, setFlt] = useState(NO_FILTER);
+  const filter = (p: Partial<typeof NO_FILTER>) => { setFlt((x) => ({ ...x, ...p })); setPage(1); };
+  const listQs = `status=${view}&q=${encodeURIComponent(q)}&${new URLSearchParams(flt)}`;
+  const listUrl = `/api/passes/list?${listQs}&page=${page}`;
   type ListData = { wallets: W[]; count: number; page: number; pages: number; totals: { company: string; passes: number; balance: string }[] };
   const [list, setList] = useState<ListData | null>(() => getCached<ListData>(listUrl));
   const [f, setF] = useState({ companyId: '', guestName: '', roomOrRef: '', phone: '', email: '', note: '', ...DEFAULTS });
   const [busy, setBusy] = useState(false);
-  const [issued, setIssued] = useState<{ room: string; id: string; token: string; url: string; qr: string; guest: string; balance: string; expiresAt: string; phone: string | null; email: string | null } | null>(null);
+  const [issued, setIssued] = useState<{ cardNo: number; room: string; id: string; token: string; url: string; qr: string; guest: string; balance: string; expiresAt: string; phone: string | null; email: string | null } | null>(null);
   const [sel, setSel] = useState<Detail | null>(null);
   const [opening, setOpening] = useState(false);
   const [selQr, setSelQr] = useState('');
@@ -120,7 +125,7 @@ export default function Hotel() {
     if (f.custom) body.expiresAt = new Date(f.custom).toISOString(); else body.days = days;
     const r = await api('/api/passes/create', { body }); setBusy(false);
     if (!r.ok) return toast(r.data.error, 'bad');
-    setIssued({ room: f.roomOrRef, id: r.data.id, token: r.data.token, url: r.data.url, qr: await QRCode.toDataURL(r.data.url, { width: 420, margin: 1 }), guest: f.guestName, balance: r.data.balance, expiresAt: r.data.expiresAt, phone: r.data.phone, email: r.data.email });
+    setIssued({ cardNo: r.data.cardNo, room: f.roomOrRef, id: r.data.id, token: r.data.token, url: r.data.url, qr: await QRCode.toDataURL(r.data.url, { width: 420, margin: 1 }), guest: f.guestName, balance: r.data.balance, expiresAt: r.data.expiresAt, phone: r.data.phone, email: r.data.email });
     setF({ companyId: f.companyId, guestName: '', roomOrRef: '', phone: '', email: '', note: '', ...DEFAULTS }); load();
   }
 
@@ -156,7 +161,7 @@ export default function Hotel() {
   }
 
   const cols: Col<W>[] = [
-    { header: t('Guest', 'الضيف'), primary: true, cell: (w) => <div><span className="inline-flex items-center gap-2"><span className="font-semibold">{w.guestName}</span><span className="inline-flex items-center gap-0.5 rounded-full bg-ink/5 px-2 py-0.5 text-xs text-ink/60" title={t('Devices that have this card saved', 'الأجهزة التي حفظت هذه القسيمة')}><Smartphone size={11} />{w.phones}</span></span><div className="text-xs font-normal text-ink/50">{w.roomOrRef} · {w.company}</div></div> },
+    { header: t('Guest', 'الضيف'), primary: true, cell: (w) => <div><span className="inline-flex items-center gap-2"><span className="font-mono text-xs text-ink/50" dir="ltr">{cardLabel(w.cardNo)}</span><span className="font-semibold">{w.guestName}</span><span className="inline-flex items-center gap-0.5 rounded-full bg-ink/5 px-2 py-0.5 text-xs text-ink/60" title={t('Devices that have this card saved', 'الأجهزة التي حفظت هذه القسيمة')}><Smartphone size={11} />{w.phones}</span></span><div className="text-xs font-normal text-ink/50">{w.roomOrRef} · {w.company}</div></div> },
     { header: t('Balance', 'الرصيد'), cell: (w) => { const [tone, label] = info(w.status, w.stopReason); return <div><div className="flex flex-wrap items-center justify-end gap-1.5 md:justify-start"><span className="tabular-nums"><b>{w.balance}</b> <span className="text-ink/50">/ {w.initial}</span></span><Badge tone={tone}>{label}</Badge></div><div className="text-xs text-ink/50">{t('Expires', 'ينتهي')}: {dt(w.expiresAt)}</div></div>; } },
     { header: '', actions: true, cell: (w) => w.status === 'ACTIVE'
       ? <button className="btn-ghost btn-sm" onClick={() => act(w.id, 'STOP', w.guestName)}><PauseCircle size={13} />{t('Stop', 'إيقاف')}</button>
@@ -218,7 +223,7 @@ export default function Hotel() {
         <section className="card min-w-0 !p-0">
           <div className="flex flex-wrap items-center gap-2 border-b border-ink/10 p-4">
             <h2 className="me-auto text-lg font-bold">{t('Coupon records', 'سجل القسائم')}</h2>
-            <div className="relative w-full sm:w-72"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !ps-9" placeholder={t('Search guest, ID or company', 'ابحث بالضيف أو الهوية أو الشركة')} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
+            <div className="relative w-full sm:w-72"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !ps-9" placeholder={t('Card no., guest, ID, phone or company', 'رقم القسيمة أو الضيف أو الهوية أو الشركة')} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
             <div className="flex flex-wrap gap-1.5">{([
               ['active', t('Active', 'النشطة')],
               ['paused', t('Paused', 'موقوفة')],
@@ -226,6 +231,28 @@ export default function Hotel() {
               ['cancelled', t('Cancelled', 'ملغاة')],
               ['all', t('All', 'الكل')]
             ] as const).map(([v, label]) => <button key={v} className={`btn-sm ${view === v ? 'btn' : 'btn-ghost'}`} onClick={() => { if (v !== view) { setView(v); setPage(1); } }}>{label}</button>)}</div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 border-b border-ink/10 p-3">
+            <select className="input !w-auto !py-1.5" aria-label={t('Company', 'الشركة')} value={flt.company} onChange={(e) => filter({ company: e.target.value })}>
+              <option value="">{t('All companies', 'كل الشركات')}</option>
+              {companies?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <select className="input !w-auto !py-1.5" aria-label={t('Date type', 'نوع التاريخ')} value={flt.dateField} onChange={(e) => filter({ dateField: e.target.value })}>
+              <option value="created">{t('Issued', 'تاريخ الإصدار')}</option>
+              <option value="expires">{t('Expires', 'تاريخ الانتهاء')}</option>
+            </select>
+            <input type="date" className="input !w-auto !py-1.5" aria-label={t('From', 'من')} value={flt.from} max={flt.to || undefined} onChange={(e) => filter({ from: e.target.value })} />
+            <span className="text-ink/40">→</span>
+            <input type="date" className="input !w-auto !py-1.5" aria-label={t('To', 'إلى')} value={flt.to} min={flt.from || undefined} onChange={(e) => filter({ to: e.target.value })} />
+            <select className="input !w-auto !py-1.5" aria-label={t('Sort', 'الترتيب')} value={flt.sort} onChange={(e) => filter({ sort: e.target.value })}>
+              <option value="newest">{t('Newest first', 'الأحدث أولاً')}</option>
+              <option value="oldest">{t('Oldest first', 'الأقدم أولاً')}</option>
+              <option value="number">{t('Card number', 'رقم القسيمة')}</option>
+              <option value="expiring">{t('Expiring soonest', 'الأقرب انتهاءً')}</option>
+              <option value="balance">{t('Highest balance', 'الأعلى رصيداً')}</option>
+            </select>
+            <button className="btn-ghost btn-sm" onClick={() => filter(NO_FILTER)}>{t('Clear', 'مسح')}</button>
+            <a className="btn-ghost btn-sm" href={`/api/passes/list?${listQs}&format=csv`}>CSV</a>
           </div>
           <DataTable rows={shown} cols={cols} rowKey={(w) => w.id} onRowClick={(w) => openRecord(w.id)} empty={t('No records found.', 'لا توجد سجلات.')} />
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink/10 p-3 text-xs text-ink/50">
@@ -248,7 +275,7 @@ export default function Hotel() {
             <img src={issued.qr} alt="QR" className="mx-auto aspect-square w-[min(16rem,40vh)]" />
             <p className="text-sm text-ink/70">{t('The guest scans this with their phone camera to open their coupon.', 'يمسح الضيف الرمز بكاميرا هاتفه لفتح قسيمته.')}</p>
             </div>
-            <SendPanel target={{ room: issued.room, id: issued.id, token: issued.token, url: issued.url, guest: issued.guest, balance: issued.balance, expiresAt: issued.expiresAt, phone: issued.phone, email: issued.email }} org={me?.org ?? ''} emailEnabled={!!me?.emailEnabled} onSaved={load} />
+            <SendPanel target={{ cardNo: issued.cardNo, room: issued.room, id: issued.id, token: issued.token, url: issued.url, guest: issued.guest, balance: issued.balance, expiresAt: issued.expiresAt, phone: issued.phone, email: issued.email }} org={me?.org ?? ''} emailEnabled={!!me?.emailEnabled} onSaved={load} />
           </div>
         </Modal>
       )}
@@ -257,7 +284,7 @@ export default function Hotel() {
         <Modal xl title={sel.wallet.guestName} onClose={() => setSel(null)}>
           <div className="grid items-start gap-4 lg:grid-cols-3">
             <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm text-ink/70">{sel.wallet.company} · {sel.wallet.roomOrRef}{(sel.wallet as { note?: string | null }).note ? ` · ${(sel.wallet as { note?: string | null }).note}` : ''}</div><Badge tone={selInfo[0]}>{selInfo[1]}</Badge></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm text-ink/70">{cardLabel(sel.wallet.cardNo)} · {sel.wallet.company} · {sel.wallet.roomOrRef}{(sel.wallet as { note?: string | null }).note ? ` · ${(sel.wallet as { note?: string | null }).note}` : ''}</div><Badge tone={selInfo[0]}>{selInfo[1]}</Badge></div>
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div className="text-4xl font-bold tabular-nums">{sel.wallet.balance}<span className="ms-2 text-base font-medium text-ink/50">/ {sel.wallet.initial} SAR</span></div>
               <div className="text-sm text-ink/60">{t('Expires', 'ينتهي')}: {dt(sel.wallet.expiresAt)}</div>
@@ -284,7 +311,7 @@ export default function Hotel() {
             </div>
             </div>
 
-            <SendPanel target={{ room: sel.wallet.roomOrRef, id: sel.wallet.id, token: sel.wallet.token, url: sel.url, guest: sel.wallet.guestName, balance: sel.wallet.balance, expiresAt: sel.wallet.expiresAt, phone: sel.wallet.phone, email: sel.wallet.email }} org={me?.org ?? ''} emailEnabled={!!me?.emailEnabled} onSaved={() => { load(); openRecord(sel.wallet.id); }} />
+            <SendPanel target={{ cardNo: sel.wallet.cardNo, room: sel.wallet.roomOrRef, id: sel.wallet.id, token: sel.wallet.token, url: sel.url, guest: sel.wallet.guestName, balance: sel.wallet.balance, expiresAt: sel.wallet.expiresAt, phone: sel.wallet.phone, email: sel.wallet.email }} org={me?.org ?? ''} emailEnabled={!!me?.emailEnabled} onSaved={() => { load(); openRecord(sel.wallet.id); }} />
 
             <div>
               <h3 className="mb-2 text-sm font-bold">{t('History', 'السجل')}</h3>

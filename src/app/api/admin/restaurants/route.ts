@@ -3,13 +3,14 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
 import { fmt } from '@/lib/money';
 import { audit, guard, invalidateCashierCache } from '@/lib/auth';
+import { publicError } from '@/lib/errors';
 export const dynamic = 'force-dynamic';
 
 const KINDS = ['RESTAURANT', 'GROCERY', 'FUEL', 'OTHER'] as const;
 type Kind = (typeof KINDS)[number];
 const CODE = /^[A-Za-z0-9_-]{1,20}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const fail = (e: any) => NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
+const fail = (e: any) => NextResponse.json({ error: publicError(e) }, { status: 400 });
 
 async function checkCode(code: string, selfId?: string) {
   if (!CODE.test(code) || UUID.test(code)) throw new Error('ID can only use letters, numbers, - and _ (max 20)');

@@ -3,10 +3,11 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
 import { audit, guard, invalidatePartnerUserCache } from '@/lib/auth';
 import { USERNAME } from '@/lib/merchant-login';
+import { publicError } from '@/lib/errors';
 export const dynamic = 'force-dynamic';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const fail = (e: unknown) => NextResponse.json({ error: e instanceof Error ? e.message : 'Failed' }, { status: 400 });
+const fail = (e: unknown) => NextResponse.json({ error: publicError(e) }, { status: 400 });
 const checkPassword = (p: string) => { if (p.length < 6 || p.length > 20) throw new Error('Password must be 6 to 20 characters'); };
 
 async function findUser(id: unknown) {

@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { audit, guard, invalidateCashierCache } from '@/lib/auth';
 import { D, fmt } from '@/lib/money';
+import { publicError } from '@/lib/errors';
 
 type Reason = { code: 'CARD_BALANCE' | 'UNPAID_INVOICES' | 'UNINVOICED' | 'OWED'; value: string };
 
@@ -69,6 +70,6 @@ export async function POST(req: Request) {
     }
     throw new Error('Unknown action');
   } catch (e: any) {
-    return NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
+    return NextResponse.json({ error: publicError(e) }, { status: 400 });
   }
 }

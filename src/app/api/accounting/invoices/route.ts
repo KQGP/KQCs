@@ -5,6 +5,7 @@ import { audit, guard } from '@/lib/auth';
 import { parseRange, riyadhDate } from '@/lib/dates';
 import { D, fmt } from '@/lib/money';
 import { unbilledItems } from '@/lib/statements';
+import { publicError } from '@/lib/errors';
 export const dynamic = 'force-dynamic';
 
 const TX = { maxWait: 10_000, timeout: 30_000 };
@@ -26,7 +27,7 @@ export async function GET(req: Request) {
     try {
       const items = await unbilledItems(String(companyId), billingDay(u.get('to')).end);
       return NextResponse.json({ total: fmt(items.total), purchases: items.lines.filter((l) => l.kind === 'Purchase').length, lines: items.lines.length });
-    } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : 'Failed' }, { status: 400 }); }
+    } catch (e) { return NextResponse.json({ error: publicError(e) }, { status: 400 }); }
   }
   const rows = await prisma.invoice.findMany({
     where: { ...(status === 'ISSUED' || status === 'PAID' || status === 'VOID' ? { status } : {}), ...(companyId ? { companyId } : {}) },
@@ -60,7 +61,7 @@ export async function POST(req: Request) {
         data: {
           number: (last._max.number ?? 0) + 1,
           companyId: company.id, periodFrom: new Date(first), periodTo: new Date(to), subtotal: items.total, vatPercent: D(0), vatAmount: D(0), total: items.total,
-          lines: items.lines.map((l) => ({ at: l.at.toISOString(), guest: l.guest, room: l.room, restaurant: l.restaurant, kind: l.kind, amount: l.amount })),
+          lines: items.lines.map((l) => ({ at: l.at.toISOString(), guest: l.guest, room: l.room, cardNo: l.cardNo, restaurant: l.restaurant, kind: l.kind, amount: l.amount })),
           note: b.note ? String(b.note).slice(0, 300) : null, issuedBy: g.s.name
         }
       });
@@ -70,7 +71,7 @@ export async function POST(req: Request) {
     await audit(g.s, 'invoice.create', `${invLabel(inv.number)} · ${company.name}`, { total: fmt(inv.total), to });
     return NextResponse.json({ id: inv.id, number: inv.number });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : 'Failed' }, { status: 400 });
+    return NextResponse.json({ error: publicError(e) }, { status: 400 });
   }
 }
 
@@ -104,6 +105,6 @@ export async function PATCH(req: Request) {
     } else throw new Error('Unknown action');
     return NextResponse.json({ ok: true });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : 'Failed' }, { status: 400 });
+    return NextResponse.json({ error: publicError(e) }, { status: 400 });
   }
 }

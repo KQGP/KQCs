@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { audit, terminalGuard } from '@/lib/auth';
 import { reverseTransaction } from '@/lib/ledger';
+import { publicError } from '@/lib/errors';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
@@ -12,6 +13,6 @@ export async function POST(req: Request) {
     await audit({ name: actor, role: 'CASHIER' }, 'tx.reverse', String(txId), { creditRestored: r.restored });
     return NextResponse.json(r);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : 'Failed' }, { status: 400 });
+    return NextResponse.json({ error: publicError(e) }, { status: 400 });
   }
 }

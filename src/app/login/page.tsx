@@ -16,7 +16,8 @@ export default function Login() {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setErr(j.error ?? 'Error'); setBusy(false); return; }
     const next = new URLSearchParams(window.location.search).get('next');
-    window.location.href = next && next.startsWith('/') && !next.startsWith('//') ? next : j.home;
+    const target = next ? new URL(next, window.location.origin) : null;
+    window.location.href = target && target.origin === window.location.origin ? target.href : j.home;
   }
 
   return (

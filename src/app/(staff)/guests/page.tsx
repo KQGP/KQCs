@@ -16,7 +16,8 @@ export default function Guests() {
   const { t } = useLang();
   const { toast, confirm } = useUI();
   const isAdmin = useMe()?.role === 'ADMIN';
-  const org = useMe()?.org ?? '';
+  const me = useMe();
+  const org = me?.org ?? '';
   const [scope, setScope] = useState<'all' | 'ours' | 'partners'>('all');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -53,6 +54,11 @@ export default function Guests() {
     window.open(`https://wa.me/${p}?text=${encodeURIComponent([`${org} · ${sel.name}`, `${range.from} → ${range.to}`, ...lines].join('\n'))}`, '_blank', 'noopener');
   }
   async function sendEmail() {
+    if (!me?.emailEnabled) {
+      const body = [`${me?.org ?? ''} · ${sel!.name}`, `${range.from} → ${range.to}`, ...ops.slice(0, 20).map((o) => `${new Date(o.at).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh' })} | ${o.action}${o.amount ? ` | ${o.amount} SAR` : ''}`)];
+      window.location.href = `mailto:${encodeURIComponent((sel!.email ?? '').trim()).replace('%40', '@')}?body=${encodeURIComponent(body.join('\n'))}`;
+      return;
+    }
     if (!sel) return;
     const r = await api('/api/guests/send', { body: { id: sel.idNo, from: range.from, to_date: range.to, scope, to: email } });
     toast(r.ok ? t('Sent', 'تم الإرسال') : r.data.error, r.ok ? undefined : 'bad');

@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server';
 import { waitUntil } from '@vercel/functions';
 import type { Prisma } from '@prisma/client';
 import { prisma } from './db';
+import { passwordVersion } from './password-version';
+import { ownerPassword } from './brand';
 import { verifyStaffSession, verifyCashierSession, verifyTerminal, type PartnerSession } from './tokens';
 
 export type Role = 'ADMIN' | 'ACCOUNTANT' | 'STAFF';
@@ -12,15 +14,16 @@ export type CashierMerchant = { id: string; name: string; active: boolean; sessi
 export type SignedInPartner = CashierMerchant & { userName: string | null; actor: string };
 type CachedUser = { restaurantId: string; name: string; active: boolean; sessionVersion: number };
 
+type StaffEntry = Session & { pv: string };
 type CacheEntry<T> = { value: T | null; exp: number };
 const STAFF_TTL_MS = 30_000;
 const CASHIER_TTL_MS = 15_000;
 const g = globalThis as unknown as {
-  __kqcsStaffCache?: Map<string, CacheEntry<Session>>;
+  __kqcsStaffCache?: Map<string, CacheEntry<StaffEntry>>;
   __kqcsCashierCache?: Map<string, CacheEntry<CashierMerchant>>;
   __kqcsUserCache?: Map<string, CacheEntry<CachedUser>>;
 };
-const staffCache: Map<string, CacheEntry<Session>> = (g.__kqcsStaffCache ??= new Map<string, CacheEntry<Session>>());
+const staffCache: Map<string, CacheEntry<StaffEntry>> = (g.__kqcsStaffCache ??= new Map<string, CacheEntry<StaffEntry>>());
 const cashierCache: Map<string, CacheEntry<CashierMerchant>> = (g.__kqcsCashierCache ??= new Map<string, CacheEntry<CashierMerchant>>());
 
 const userCache: Map<string, CacheEntry<CachedUser>> = (g.__kqcsUserCache ??= new Map<string, CacheEntry<CachedUser>>());
@@ -58,16 +61,18 @@ function setCached<T>(map: Map<string, CacheEntry<T>>, key: string, value: T | n
 export async function getSession(): Promise<Session | null> {
   const s = await verifyStaffSession((await cookies()).get('staff')?.value);
   if (!s) return null;
-  if (s.uid === 'owner') return { uid: 'owner', name: 'Owner', role: 'ADMIN' };
-  const c = getCached<Session>(staffCache, s.uid);
-  if (c.hit) return c.value;
-  const u = await prisma.staffUser.findUnique({
-    where: { id: s.uid },
-    select: { id: true, name: true, role: true, active: true }
-  });
-  const val = u && u.active ? { uid: u.id, name: u.name, role: u.role } : null;
-  setCached(staffCache, s.uid, val, STAFF_TTL_MS);
-  return val;
+  if (s.uid === 'owner') return ownerPassword() && s.pv === passwordVersion(ownerPassword()) ? { uid: 'owner', name: 'Owner', role: 'ADMIN' } : null;
+  const c = getCached<StaffEntry>(staffCache, s.uid);
+  let val = c.hit ? c.value : null;
+  if (!c.hit) {
+    const u = await prisma.staffUser.findUnique({
+      where: { id: s.uid },
+      select: { id: true, name: true, role: true, active: true, passwordHash: true }
+    });
+    val = u && u.active ? { uid: u.id, name: u.name, role: u.role, pv: passwordVersion(u.passwordHash) } : null;
+    setCached(staffCache, s.uid, val, STAFF_TTL_MS);
+  }
+  return val && val.pv === s.pv ? { uid: val.uid, name: val.name, role: val.role } : null;
 }
 
 export async function guard(roles: Role[]): Promise<{ s: Session; res?: undefined } | { res: NextResponse; s?: undefined }> {

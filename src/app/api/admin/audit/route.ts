@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   const q = (u.get('q') ?? '').trim();
   const fromParam = u.get('from');
   const toParam = u.get('to');
-  const page = Math.max(1, Number(u.get('page')) || 1);
+  const page = Math.min(100_000, Math.max(1, Math.floor(Number(u.get('page'))) || 1));
   const offset = (page - 1) * PAGE;
 
   const conds: Prisma.Sql[] = [];

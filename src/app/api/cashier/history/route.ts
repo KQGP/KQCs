@@ -6,6 +6,7 @@ import { prisma } from '@/lib/db';
 import { cashierGuard } from '@/lib/auth';
 import { parseRange } from '@/lib/dates';
 import { fmt } from '@/lib/money';
+import { cardLabel, parseCardNo } from '@/lib/card-no';
 export const dynamic = 'force-dynamic';
 const PAGE = 40;
 const UNDO_MINUTES = 10;
@@ -21,6 +22,7 @@ type HistRow = {
     at: string;
     guest: string;
     room: string;
+    cardNo: number;
     amount: number | string;
     status: 'Paid' | 'Undone' | 'Declined';
     reason: string | null;
@@ -34,17 +36,17 @@ export async function GET(req: Request) {
   const g = await cashierGuard(); if (g.res) return g.res;
   const u = new URL(req.url).searchParams;
   const { start, end, from, to } = parseRange(u.get('from'), u.get('to'));
-  const status = u.get('status') ?? 'ALL', q = (u.get('q') ?? '').trim(), page = Math.max(1, Number(u.get('page')) || 1);
+  const status = u.get('status') ?? 'ALL', q = (u.get('q') ?? '').trim(), page = Math.min(100_000, Math.max(1, Math.floor(Number(u.get('page'))) || 1));
 
   if (u.get('format') === 'csv') {
     const all = await prisma.transaction.findMany({
       where: {
         restaurantId: g.r.id, type: 'REDEMPTION', createdAt: { gte: start, lte: end },
-        ...(q ? { wallet: { OR: [{ guestName: { contains: q, mode: 'insensitive' } }, { roomOrRef: { contains: q, mode: 'insensitive' } }] } } : {})
+        ...(q ? { wallet: { OR: [{ guestName: { contains: q, mode: 'insensitive' } }, { roomOrRef: { contains: q, mode: 'insensitive' } }, ...(parseCardNo(q) ? [{ cardNo: parseCardNo(q)! }] : [])] } } : {})
       },
       select: {
         createdAt: true, status: true, amount: true, declineReason: true, actor: true,
-        wallet: { select: { guestName: true, roomOrRef: true } },
+        wallet: { select: { guestName: true, roomOrRef: true, cardNo: true } },
         reversedBy: { select: { id: true } }
       },
       orderBy: { createdAt: 'desc' },
@@ -52,8 +54,8 @@ export async function GET(req: Request) {
     });
     const filtered = all.filter((x) => status === 'APPROVED' ? x.status === 'APPROVED' && !x.reversedBy : status === 'UNDONE' ? x.status === 'APPROVED' && !!x.reversedBy : status === 'DECLINED' ? x.status === 'DECLINED' : true);
     const label = (x: (typeof all)[number]) => (x.status === 'DECLINED' ? 'Declined' : x.reversedBy ? 'Undone' : 'Paid');
-    const head = ['date', 'guest', 'id', 'status', 'amount_sar', 'note', 'by'];
-    const body = filtered.map((x) => [x.createdAt.toISOString(), x.wallet.guestName, x.wallet.roomOrRef, label(x), fmt(x.amount), hideBalance(x.declineReason ?? ''), x.actor ?? '']);
+    const head = ['date', 'card_no', 'guest', 'id', 'status', 'amount_sar', 'note', 'by'];
+    const body = filtered.map((x) => [x.createdAt.toISOString(), cardLabel(x.wallet.cardNo), x.wallet.guestName, x.wallet.roomOrRef, label(x), fmt(x.amount), hideBalance(x.declineReason ?? ''), x.actor ?? '']);
     return new NextResponse('\uFEFF' + [head, ...body].map((r) => r.map(csvCell).join(',')).join('\n'), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="sales-${from}_${to}.csv"` } });
   }
 
@@ -66,7 +68,7 @@ export async function GET(req: Request) {
   const needsWalletInBase = Boolean(q);
   if (q) {
     const like = `%${q}%`;
-    baseConds.push(Prisma.sql`(w.guest_name ILIKE ${like} OR w.room_or_ref ILIKE ${like})`);
+    baseConds.push(Prisma.sql`(w.guest_name ILIKE ${like} OR w.room_or_ref ILIKE ${like} OR w.card_no = ${parseCardNo(q) ?? -1})`);
   }
   const baseWhere = Prisma.join(baseConds, ' AND ');
   const fromBase = needsWalletInBase
@@ -102,6 +104,7 @@ export async function GET(req: Request) {
           t.created_at AS at,
           w.guest_name AS guest,
           w.room_or_ref AS room,
+          w.card_no AS "cardNo",
           t.amount,
           CASE WHEN t.status = 'DECLINED' THEN 'Declined' WHEN rv.id IS NOT NULL THEN 'Undone' ELSE 'Paid' END AS status,
           t.decline_reason AS reason,

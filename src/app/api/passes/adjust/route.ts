@@ -1,18 +1,19 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { prisma } from '@/lib/db';
-import { D } from '@/lib/money';
+import { D, isMoney } from '@/lib/money';
 import { audit, guard } from '@/lib/auth';
 import { assertCreditRoom, replaceQr } from '@/lib/ledger';
-import { syncWallets } from '@/lib/wallet-sync';
 import { appUrl } from '@/lib/brand';
+import { publicError } from '@/lib/errors';
+import { cardLabel } from '@/lib/card-no';
 
-type Row = { current_balance: any; status: string; expires_at: Date; stop_reason: string | null; guest_name: string; room_or_ref: string };
+type Row = { current_balance: any; status: string; expires_at: Date; stop_reason: string | null; guest_name: string; room_or_ref: string; card_no: number };
 
 export async function POST(req: Request) {
   const g = await guard(['ADMIN', 'STAFF']); if (g.res) return g.res;
   // Cancelling voids the balance for good, so it needs an administrator. Staff can still Stop a coupon.
-  if (g.s.role !== 'ADMIN' && (await req.clone().json().catch(() => ({}))).action === 'CANCEL') return NextResponse.json({ error: 'Only an administrator can cancel a coupon. Use Stop instead.' }, { status: 403 });
+  if (g.s.role !== 'ADMIN' && ['CANCEL', 'REVOKE'].includes((await req.clone().json().catch(() => ({})))?.action)) return NextResponse.json({ error: 'Only an administrator can cancel a coupon. Use Stop instead.' }, { status: 403 });
   try {
     const { id, action: rawAction, amount } = await req.json();
     const action = rawAction === 'REVOKE' ? 'CANCEL' : rawAction;
@@ -28,17 +29,23 @@ export async function POST(req: Request) {
     const result = await prisma.$transaction(async (tx) => {
       // Company first, then coupon: the same lock order as disabling a company, so they cannot deadlock.
       if (action === 'TOPUP') {
+        if (!isMoney(amount)) throw new Error('Enter a valid amount');
         const amt = D(amount);
         if (!amt.gt(0) || amt.decimalPlaces() > 2) throw new Error('Enter a valid amount');
         const owner = await tx.guestWallet.findUnique({ where: { id: String(id) }, select: { companyId: true } });
         if (!owner) throw new Error('Coupon not found');
         await assertCreditRoom(tx, owner.companyId, amt);
       }
-      const rows = await tx.$queryRaw<Row[]>`SELECT current_balance, status::text AS status, expires_at, stop_reason, guest_name, room_or_ref FROM guest_wallets WHERE id = ${String(id)}::uuid FOR UPDATE`;
+      // Extending an expired card makes its balance spendable again, so it must fit in the credit limit.
+      if (action === 'EXTEND') {
+        const old = await tx.guestWallet.findUnique({ where: { id: String(id) }, select: { companyId: true, currentBalance: true, expiresAt: true } });
+        if (old && old.expiresAt.getTime() <= Date.now() && D(old.currentBalance).gt(0)) await assertCreditRoom(tx, old.companyId, D(old.currentBalance));
+      }
+      const rows = await tx.$queryRaw<Row[]>`SELECT current_balance, status::text AS status, expires_at, stop_reason, guest_name, room_or_ref, card_no FROM guest_wallets WHERE id = ${String(id)}::uuid FOR UPDATE`;
       const w = rows[0];
       if (!w) throw new Error('Coupon not found');
       const bal = D(w.current_balance);
-      const label = `${w.guest_name} (${w.room_or_ref})`;
+      const label = `${w.guest_name} · ${cardLabel(w.card_no)} (${w.room_or_ref})`;
       const now = new Date();
       if (action === 'TOPUP') {
         const amt = D(amount);
@@ -78,9 +85,8 @@ export async function POST(req: Request) {
     }, { maxWait: 10_000, timeout: 20_000 });
 
     await audit(g.s, result.act, result.label, result.details);
-    syncWallets([String(id)]);
     return NextResponse.json({ ok: true });
   } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 400 });
+    return NextResponse.json({ error: publicError(e) }, { status: 400 });
   }
 }

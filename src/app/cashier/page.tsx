@@ -7,9 +7,10 @@ import { Badge, BusyButton, Field, Skeleton, useUI } from '@/components/ui';
 import { api, clearApiCache, getCached, invalidateCache, money, payNo, riyadhToday } from '@/lib/client';
 import { useLive } from '@/lib/live';
 import { DeviceProvider, useDevice } from '@/lib/device';
+import { cardLabel } from '@/lib/card-no';
 
-type Res = { status: 'APPROVED' | 'DECLINED'; amount: string; balanceAfter: string | null; guestName?: string; reason?: string; replay?: boolean; txId?: string; retryable?: boolean };
-type Row = { id: string; at: string; guest: string; room: string; amount: string; status: 'Paid' | 'Undone' | 'Declined'; reason: string | null; undoneAt: string | null; canUndo: boolean; by: string | null };
+type Res = { status: 'APPROVED' | 'DECLINED'; amount: string; balanceAfter: string | null; guestName?: string; cardNo?: number; reason?: string; replay?: boolean; txId?: string; retryable?: boolean };
+type Row = { id: string; at: string; guest: string; room: string; cardNo: number; amount: string; status: 'Paid' | 'Undone' | 'Declined'; reason: string | null; undoneAt: string | null; canUndo: boolean; by: string | null };
 type Hist = { payable: string; totals: { purchases: number; amount: string; undone: number; declined: number }; count: number; page: number; pages: number; rows: Row[] };
 type Pay = { restaurant: string; owed: string; paidTotal: string; rows: { id: string; number: number; at: string; amount: string; note: string | null }[] };
 
@@ -425,6 +426,7 @@ function Cashier() {
         <div className="tick grid h-24 w-24 place-items-center rounded-full bg-white/20 text-6xl font-bold">{ok ? '✓' : '✕'}</div>
         <div className="text-4xl font-extrabold tracking-tight">{ok ? t('APPROVED', 'تمت الموافقة') : t('DECLINED', 'مرفوض')}</div>
         {res.guestName && <div className="text-xl font-medium opacity-90">{res.guestName}</div>}
+        {res.cardNo && <div className="font-mono text-lg opacity-80" dir="ltr">{cardLabel(res.cardNo)}</div>}
         {ok ? (<>
           <div className="text-6xl font-extrabold tabular-nums" dir="ltr">−{res.amount} <span className="text-2xl">SAR</span></div>
           {res.replay && <div className="rounded-full bg-white/20 px-4 py-1 text-sm font-semibold">{t('Duplicate scan: charged once', 'مسح مكرر: تم الخصم مرة واحدة')}</div>}
@@ -505,7 +507,7 @@ function Cashier() {
         <DateRange from={hf.from} to={hf.to} onChange={(from, to) => setFilter({ from, to })} />
         <div className="flex flex-wrap gap-2">
           {([['ALL', t('All', 'الكل')], ['APPROVED', t('Paid', 'مدفوعة')], ['UNDONE', t('Undone', 'تم التراجع')], ['DECLINED', t('Declined', 'مرفوضة')]] as const).map(([v, l]) => <button key={v} className={`btn-sm ${hf.status === v ? 'btn' : 'btn-ghost'}`} onClick={() => setFilter({ status: v })}>{l}</button>)}
-          <div className="relative min-w-[10rem] flex-1"><Search size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !py-1.5 !ps-8" placeholder={t('Guest or ID', 'الضيف أو الهوية')} value={hf.q} onChange={(e) => setFilter({ q: e.target.value })} /></div>
+          <div className="relative min-w-[10rem] flex-1"><Search size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/40" /><input className="input !py-1.5 !ps-8" placeholder={t('Guest, ID or card no.', 'الضيف أو الهوية أو رقم القسيمة')} value={hf.q} onChange={(e) => setFilter({ q: e.target.value })} /></div>
         </div>
         <div className="grid grid-cols-3 gap-2">
           <div className="card !p-3"><div className="text-[11px] font-semibold uppercase tracking-wide text-ink/50">{t('Purchases', 'المشتريات')}</div>{hist ? <div className="text-xl font-bold tabular-nums">{hist.totals.purchases}</div> : <Skeleton className="mt-1 h-7 w-12" />}</div>
@@ -517,7 +519,7 @@ function Cashier() {
             : hist.rows.length === 0 ? <li className="p-8 text-center text-sm text-ink/50">{t('Nothing found for these filters.', 'لا توجد نتائج لهذه الفلاتر.')}</li>
             : hist.rows.map((x) => (
               <li key={x.id} className="flex items-center justify-between gap-2 p-3">
-                <div className="min-w-0"><div className="truncate font-semibold">{x.guest} <span className="font-normal text-ink/50">· {x.room}</span></div>
+                <div className="min-w-0"><div className="truncate font-semibold">{x.guest} <span className="font-normal text-ink/50">· {x.room} · <bdi>{cardLabel(x.cardNo)}</bdi></span></div>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink/50"><span>{new Date(x.at).toLocaleString(loc, { dateStyle: 'medium', timeStyle: 'short' })}</span><Badge tone={statusTone(x.status)}>{statusText(x.status)}</Badge>{x.reason && <span>{x.reason}</span>}{x.by && <span>{x.by}</span>}</div></div>
                 <div className="flex shrink-0 items-center gap-2">
                   <span className={`font-bold tabular-nums ${x.status === 'Paid' ? 'text-ok' : 'text-ink/40 line-through'}`}>{money(x.amount)}</span>

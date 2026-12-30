@@ -17,7 +17,7 @@ function rolesFor(path: string, method: string): Role[] {
 // First line of defence. Every API route also checks the role itself (src/lib/auth.ts).
 export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
-  if (/^\/api\/passes\/[^/]+\/(state|qr|google)$/.test(path)) return NextResponse.next(); // public: guest card refresh, QR image, Add to Google Wallet
+  if (/^\/api\/passes\/[^/]+\/(state|qr)$/.test(path)) return NextResponse.next(); // public: guest card refresh, QR image
 
   let role: Role | null = null;
   const token = req.cookies.get('staff')?.value;

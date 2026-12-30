@@ -201,7 +201,6 @@ ALTER TABLE "invoices" ENABLE ROW LEVEL SECURITY;
 -- Safe to run more than once.
 ALTER TABLE "guest_wallets" ADD COLUMN IF NOT EXISTS "phone" TEXT;
 ALTER TABLE "guest_wallets" ADD COLUMN IF NOT EXISTS "email" TEXT;
-ALTER TABLE "guest_wallets" ADD COLUMN IF NOT EXISTS "wallet_added_at" TIMESTAMPTZ(3);
 
 
 -- ===== 0007_merchant_kinds_archive =====
@@ -580,4 +579,21 @@ ALTER TABLE guests ADD COLUMN IF NOT EXISTS company_id UUID REFERENCES companies
 UPDATE guests g SET company_id = w.company_id
   FROM (SELECT DISTINCT ON (room_or_ref) room_or_ref, company_id FROM guest_wallets ORDER BY room_or_ref, created_at DESC) w
   WHERE w.room_or_ref = g.id_no AND g.company_id IS NULL;
+COMMIT;
+
+
+-- ===== card numbers =====
+-- Gives every card a short number (C-00001...). Existing cards are numbered oldest first. Safe to run more than once.
+BEGIN;
+ALTER TABLE guest_wallets ADD COLUMN IF NOT EXISTS card_no INTEGER;
+CREATE SEQUENCE IF NOT EXISTS guest_wallets_card_no_seq OWNED BY guest_wallets.card_no;
+LOCK TABLE guest_wallets IN EXCLUSIVE MODE;
+UPDATE guest_wallets w SET card_no = n.no
+  FROM (SELECT id, (SELECT COALESCE(MAX(card_no), 0) FROM guest_wallets) + row_number() OVER (ORDER BY created_at, id) AS no
+        FROM guest_wallets WHERE card_no IS NULL) n
+  WHERE w.id = n.id;
+SELECT setval('guest_wallets_card_no_seq', GREATEST((SELECT COALESCE(MAX(card_no), 0) FROM guest_wallets), 1), EXISTS (SELECT 1 FROM guest_wallets));
+ALTER TABLE guest_wallets ALTER COLUMN card_no SET DEFAULT nextval('guest_wallets_card_no_seq');
+ALTER TABLE guest_wallets ALTER COLUMN card_no SET NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS guest_wallets_card_no_key ON guest_wallets (card_no);
 COMMIT;

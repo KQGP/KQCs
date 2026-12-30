@@ -1,20 +1,19 @@
 import { Prisma } from '@prisma/client';
 import crypto from 'crypto';
 import { prisma } from './db';
-import { D, fmt } from './money';
+import { D, fmt, isMoney } from './money';
 import { signPassToken, verifyPassToken } from './tokens';
 import { invalidateCashierCache } from './auth';
-import { syncWallets } from './wallet-sync';
 import { readScanCode } from './scancode';
 
 const TX = { maxWait: 10_000, timeout: 20_000 }; // roomy limits: the pooler adds latency to every statement
 
 export type RedeemResult = {
   status: 'APPROVED' | 'DECLINED'; amount: string; balanceAfter: string | null;
-  guestName?: string; reason?: string; replay?: boolean; txId?: string; walletId?: string;
+  guestName?: string; cardNo?: number; reason?: string; replay?: boolean; txId?: string; walletId?: string;
 };
 
-type LockedRow = { id: string; guest_name: string; current_balance: Prisma.Decimal; status: string; expires_at: Date; qr_version: number; stop_reason: string | null };
+type LockedRow = { id: string; guest_name: string; current_balance: Prisma.Decimal; status: string; expires_at: Date; qr_version: number; stop_reason: string | null; card_no: number };
 
 /** The cashier may scan the pass code itself OR the guest-link QR (https://…/pass/<token>). Accept both. */
 function extractToken(raw: string): string {
@@ -25,7 +24,7 @@ function extractToken(raw: string): string {
 
 export async function redeem(p: { token: string; amount: string; idempotencyKey: string; restaurantId: string; actor: string }): Promise<RedeemResult> {
   const token = extractToken(p.token);
-  const amt = (() => { try { return D(p.amount); } catch { return D(0); } })();
+  const amt = isMoney(p.amount) ? D(p.amount) : D(0);
   if (!amt.gt(0) || amt.decimalPlaces() > 2) return { status: 'DECLINED', amount: p.amount, balanceAfter: null, reason: 'Invalid amount' };
   const scan = readScanCode(token); // the short code on the customer's card page
   const parsed = scan ? null : await verifyPassToken(token); // a card link, or an older QR
@@ -35,7 +34,7 @@ export async function redeem(p: { token: string; amount: string; idempotencyKey:
     // Row lock: concurrent scans of the same pass queue up here.
     const match = scan ? Prisma.sql`id = ${scan.walletId}::uuid` : Prisma.sql`serial_number = ${parsed!.sn}`;
     const rows = await tx.$queryRaw<LockedRow[]>(Prisma.sql`
-      SELECT id, guest_name, current_balance, status::text AS status, expires_at, qr_version, stop_reason
+      SELECT id, guest_name, current_balance, status::text AS status, expires_at, qr_version, stop_reason, card_no
       FROM guest_wallets WHERE ${match} FOR UPDATE`);
     const w = rows[0];
     if (!w) return { status: 'DECLINED', amount: fmt(amt), balanceAfter: null, reason: 'Coupon not found' };
@@ -43,15 +42,13 @@ export async function redeem(p: { token: string; amount: string; idempotencyKey:
 
     // Idempotency check happens AFTER the lock so duplicate concurrent requests see the first one's row.
     const dup = await tx.transaction.findUnique({ where: { idempotencyKey: p.idempotencyKey } });
+    if (dup && (dup.walletId !== w.id || !dup.amount.eq(amt))) return { status: 'DECLINED', amount: fmt(amt), balanceAfter: null, reason: 'This payment was already used. Start a new one.' };
     if (dup) return { status: dup.status, amount: fmt(dup.amount), balanceAfter: fmt(dup.balanceAfter), guestName: w.guest_name, reason: dup.declineReason ?? undefined, replay: true, txId: dup.status === 'APPROVED' ? dup.id : undefined };
 
     return applyCharge(tx, w, amt, p.idempotencyKey, p.restaurantId, p.actor);
   }, TX);
 
-  if (res.status === 'APPROVED' && !res.replay && res.walletId) {
-    invalidateCashierCache(p.restaurantId);
-    syncWallets([res.walletId]); // new balance on the guest's Google Wallet pass
-  }
+  if (res.status === 'APPROVED' && !res.replay) invalidateCashierCache(p.restaurantId);
   return res;
 }
 
@@ -77,7 +74,7 @@ async function applyCharge(tx: Prisma.TransactionClient, w: LockedRow, amt: Pris
   await tx.guestWallet.update({ where: { id: w.id }, data: { currentBalance: after, updatedAt: new Date() } });
   await tx.restaurant.update({ where: { id: restaurantId }, data: { payableBalance: { increment: amt } } });
   const t = await tx.transaction.create({ data: { idempotencyKey, walletId: w.id, restaurantId, type: 'REDEMPTION', amount: amt, balanceAfter: after, status: 'APPROVED', actor } });
-  return { status: 'APPROVED', amount: fmt(amt), balanceAfter: fmt(after), guestName: w.guest_name, txId: t.id, walletId: w.id };
+  return { status: 'APPROVED', amount: fmt(amt), balanceAfter: fmt(after), guestName: w.guest_name, cardNo: w.card_no, txId: t.id, walletId: w.id };
 }
 
 /**
@@ -101,7 +98,7 @@ export async function payRequest(p: { code: string; walletId: string; deviceId: 
     if (!merchant?.active) return no('This partner cannot take payments right now');
 
     const wallets = await tx.$queryRaw<LockedRow[]>`
-      SELECT id, guest_name, current_balance, status::text AS status, expires_at, qr_version, stop_reason
+      SELECT id, guest_name, current_balance, status::text AS status, expires_at, qr_version, stop_reason, card_no
       FROM guest_wallets WHERE id = ${p.walletId}::uuid FOR UPDATE`;
     const w = wallets[0];
     const link = await tx.deviceCard.findUnique({ where: { deviceId_walletId: { deviceId: p.deviceId, walletId: p.walletId } } });
@@ -116,7 +113,6 @@ export async function payRequest(p: { code: string; walletId: string; deviceId: 
 
   if (res.status === 'APPROVED' && !res.replay && res.walletId) {
     invalidateCashierCache(restaurantId);
-    syncWallets([res.walletId]);
   }
   return res;
 }
@@ -154,11 +150,10 @@ export async function reverseTransaction(p: { txId: string; cashier: string; act
     return { restored: true, walletId: orig.walletId, restaurantId: orig.restaurantId };
   }, TX);
   invalidateCashierCache(out.restaurantId);
-  syncWallets([out.walletId]);
   return { restored: out.restored };
 }
 
-/** Issue a new QR for a pass. The old QR stops working immediately (and the Google Wallet pass gets the new one). */
+/** Issue a new QR for a pass. The old QR stops working immediately. */
 export async function replaceQr(walletId: string): Promise<string> {
   const token = await prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<{ serial_number: string; qr_version: number }[]>`SELECT serial_number, qr_version FROM guest_wallets WHERE id = ${walletId}::uuid FOR UPDATE`;
@@ -169,7 +164,6 @@ export async function replaceQr(walletId: string): Promise<string> {
     await tx.guestWallet.update({ where: { id: walletId }, data: { passToken: t, qrVersion: v, updatedAt: new Date() } });
     return t;
   }, TX);
-  syncWallets([walletId]);
   return token;
 }
 
@@ -193,8 +187,9 @@ export async function assertCreditRoom(tx: Prisma.TransactionClient, companyId: 
 }
 
 export async function createPass(p: { companyId: string; guestName: string; roomOrRef: string; amount: string; expiresAt: Date; actor: string; phone?: string | null; email?: string | null; note?: string | null }) {
+  if (!isMoney(p.amount)) throw new Error('Enter a valid amount');
   const amt = D(p.amount);
-  if (!amt.gt(0) || amt.decimalPlaces() > 2) throw new Error('Enter a valid amount');
+  if (!amt.gt(0)) throw new Error('Enter a valid amount');
   if (p.expiresAt.getTime() <= Date.now()) throw new Error('Expiry must be in the future');
   const serial = crypto.randomUUID();
   const token = await signPassToken(serial, 1);

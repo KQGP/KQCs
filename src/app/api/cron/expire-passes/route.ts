@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
-import { syncWallets } from '@/lib/wallet-sync';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
@@ -41,6 +40,5 @@ export async function GET(req: Request) {
   // Unpaid terminal links older than a day are of no further use.
   await prisma.paymentRequest.deleteMany({ where: { status: { not: 'PAID' }, createdAt: { lt: new Date(Date.now() - 86400_000) } } });
 
-  syncWallets(done);
   return NextResponse.json({ expired: done.length });
 }

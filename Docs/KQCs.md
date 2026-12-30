@@ -51,7 +51,7 @@ KQCs is a single Next.js application backed by one PostgreSQL database. Every de
   + API routes · Middleware role check · Second check in each route · Daily expiry job
   + Domain library · Ledger: charge and undo · Signed tokens and codes · Prisma data access
 + PostgreSQL (Supabase) · Operational tables and double-entry books · Triggers post journals and block edits · Row locks stop double spending
-+ Optional services · Google Wallet passes · SMTP email; WhatsApp links
++ Optional services · Email (SMTP or mail app) · WhatsApp links
 + Staff browser → Next.js 15 application on Vercel: HTTPS
 + Cashier page → Next.js 15 application on Vercel
 + Guest phone → Next.js 15 application on Vercel
@@ -72,7 +72,7 @@ The database, not only the code, protects money: locks, unique keys and triggers
 | Database | PostgreSQL on Supabase | Data, locks, triggers |
 | Sessions and tokens | jose (HS256 JWT), bcryptjs, HMAC | Sign-in and QR codes |
 | QR | qrcode, html5-qrcode | Draw and scan |
-| Email and wallet | nodemailer, google-auth-library | Sending cards |
+| Email | nodemailer | Sending cards |
 | Hosting | Vercel (region `syd1`), daily cron | Running the app |
 | Hardware | ESP32, LovyanGFX, NimBLE, ST25DV16K | Card display |
 
@@ -516,7 +516,7 @@ Staff screens sit in a sidebar grouped as Front desk, Accounting and Administrat
 
 | Page | Address | What the guest sees |
 | --- | --- | --- |
-| Card | `/pass/…` | Balance, QR, expiry, history, Add to Google Wallet |
+| Card | `/pass/…` | Balance, QR, expiry, history |
 | My coupons | `/cards` | Every card saved on this phone; cancelled, expired and replaced cards leave by themselves |
 | Payment | `/p/…` | The amount and partner; choose a card and confirm |
 
@@ -548,7 +548,6 @@ The server has 46 endpoints. All exchange JSON unless noted, and errors return a
 | `/api/passes/send` | POST | Admin, Reception | Email, or log a WhatsApp send |
 | `/api/passes/[token]/state` | GET | Card link | Live balance and status |
 | `/api/passes/[token]/qr` | GET | Card link | QR image |
-| `/api/passes/[token]/google` | GET | Card link | Google Wallet |
 | `/api/guests` | GET, POST, DELETE | Admin, Reception | Guest directory; delete is Admin only |
 | `/api/guests/send` | POST | Admin, Reception | Email a guest statement |
 | `/api/companies` | GET, POST, PATCH, DELETE | Read: staff; write: Admin | Companies |
@@ -682,7 +681,6 @@ The app needs a PostgreSQL database, a few secrets and a Node.js host; Vercel is
 | `CRON_SECRET` | Yes | Protects the nightly job |
 | `ORG_ADDRESS` | No | Printed on invoices and vouchers |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | No | Email sending |
-| `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_WALLET_LOGO_URL` | No | Google Wallet |
 
 Changing `JWT_SECRET` signs everyone out and invalidates issued QR codes and links.
 
@@ -713,7 +711,7 @@ The built-in self-test passed on the current code, but it does not cover chargin
 
 | Command | Checks |
 | --- | --- |
-| `npm run selftest` | Phones and email, QR tokens, Google Wallet, email content, page access, display picture; no database needed |
+| `npm run selftest` | Phones and email, QR tokens, card codes and numbers, email content, page access, display picture; no database needed |
 | `npm run typecheck` | TypeScript errors |
 
 ### Acceptance checklist after deploying

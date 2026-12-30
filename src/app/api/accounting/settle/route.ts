@@ -1,13 +1,15 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
-import { D, fmt } from '@/lib/money';
+import { D, fmt, isMoney } from '@/lib/money';
 import { audit, guard, invalidateCashierCache } from '@/lib/auth';
+import { publicError } from '@/lib/errors';
 
 /** Record a payout to a restaurant: reduces the amount the hotel owes it. */
 export async function POST(req: Request) {
   const g = await guard(['ADMIN', 'ACCOUNTANT']); if (g.res) return g.res;
   try {
     const { restaurantId, amount, note } = await req.json();
+    if (!isMoney(amount)) throw new Error('Enter a valid amount');
     const amt = D(amount);
     if (!amt.gt(0) || amt.decimalPlaces() > 2) throw new Error('Enter a valid amount');
     const out = await prisma.$transaction(async (tx) => {
@@ -23,6 +25,6 @@ export async function POST(req: Request) {
     await audit(g.s, 'settlement.create', out.name, { number: out.number, amount: amt.toFixed(2), note: note ? String(note).slice(0, 200) : null });
     return NextResponse.json({ payable: fmt(out.left), id: out.id, number: out.number });
   } catch (e: any) {
-    return NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
+    return NextResponse.json({ error: publicError(e) }, { status: 400 });
   }
 }

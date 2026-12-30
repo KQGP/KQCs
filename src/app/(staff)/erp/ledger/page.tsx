@@ -7,9 +7,10 @@ import { DateRange } from '@/components/DateRange';
 import { Badge, PageHeader, Stat } from '@/components/ui';
 import { api, getCached, money, riyadhToday, setCached, useRefetchOnFocus } from '@/lib/client';
 import { useLive } from '@/lib/live';
+import { cardLabel } from '@/lib/card-no';
 
 type Opt = { id: string; name: string };
-type Row = { id: string; at: string; type: string; status: string; amount: string; guest: string; room: string; company: string; restaurant: string; actor: string; note: string; reversed: boolean };
+type Row = { id: string; at: string; type: string; status: string; amount: string; guest: string; room: string; cardNo: number; company: string; restaurant: string; actor: string; note: string; reversed: boolean };
 type Res = { rows: Row[]; count: number; page: number; pages: number; totals: { issued: number; consumed: number; reversed: number; voided: number }; restaurants?: Opt[]; companies?: Opt[] };
 
 export default function Ledger() {
@@ -78,7 +79,7 @@ export default function Ledger() {
   const cols: Col<Row>[] = [
     { header: t('Date', 'التاريخ'), cell: (r) => <span className="whitespace-nowrap text-ink/70">{new Date(r.at).toLocaleString(lang === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span> },
     { header: t('Type', 'النوع'), cell: (r) => <span className="inline-flex flex-wrap items-center gap-1"><Badge tone={tone(r.type)}>{typeLabel(r.type)}</Badge>{r.status === 'DECLINED' && <Badge tone="bad">{t('Declined', 'مرفوض')}</Badge>}{r.reversed && <Badge tone="warn">{t('Cancelled', 'ملغاة')}</Badge>}</span> },
-    { header: t('Guest', 'الضيف'), primary: true, cell: (r) => <span><b>{r.guest}</b> <span className="text-ink/50">· {r.room}</span></span> },
+    { header: t('Guest', 'الضيف'), primary: true, cell: (r) => <span><b>{r.guest}</b> <span className="text-ink/50">· {r.room} · <bdi>{cardLabel(r.cardNo)}</bdi></span></span> },
     { header: t('Company', 'الشركة'), hideOnMobile: true, cell: (r) => r.company },
     { header: t('Partner', 'الشريك'), cell: (r) => r.restaurant || '—' },
     { header: t('By', 'بواسطة'), hideOnMobile: true, cell: (r) => <span className="text-ink/60">{r.actor || '—'}</span> },

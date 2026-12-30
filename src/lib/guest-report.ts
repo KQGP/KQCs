@@ -1,5 +1,6 @@
 import { prisma } from './db';
 import { parseRange } from './dates';
+import { cardLabel } from './card-no';
 
 export type Op = { at: Date; source: 'ours' | 'partners'; action: string; card: string; amount: string | null; by: string; note: string };
 const NAMES: Record<string, string> = { issue: 'Card issued / إصدار كرت', topup: 'Credit added / إضافة رصيد', REDEMPTION: 'Purchase / شراء', REVERSAL: 'Purchase reversed / إلغاء شراء', EXPIRY_VOID: 'Balance voided / إبطال رصيد' };
@@ -8,7 +9,7 @@ export async function guestReport(id: string, fromQ: string | null, toQ: string 
   const { start, end, from, to } = parseRange(fromQ, toQ);
   const wallets = await prisma.guestWallet.findMany({
     where: { roomOrRef: id },
-    select: { id: true, guestName: true, createdAt: true, currentBalance: true, status: true, note: true, company: { select: { name: true } },
+    select: { id: true, cardNo: true, guestName: true, createdAt: true, currentBalance: true, status: true, note: true, company: { select: { name: true } },
       transactions: { where: { createdAt: { gte: start, lte: end } }, select: { createdAt: true, type: true, status: true, amount: true, idempotencyKey: true, actor: true, declineReason: true, restaurant: { select: { name: true } }, reversedBy: { select: { id: true } } } } }
   });
   // Staff actions that move no money (stop, resume, extend, replace QR, sending) live in the audit log.
@@ -27,7 +28,7 @@ export async function guestReport(id: string, fromQ: string | null, toQ: string 
         else if (key === 'REDEMPTION' && !t.reversedBy) totals.spent += h; else if (key === 'EXPIRY_VOID') totals.voided += h;
       }
       ops.push({ at: t.createdAt, source: key === 'REDEMPTION' || key === 'REVERSAL' ? 'partners' : 'ours', action: (NAMES[key] ?? key) + (declined ? ' (declined / مرفوض)' : ''),
-        card: w.company.name, amount: (h / 100).toFixed(2), by: [t.restaurant?.name, t.actor].filter(Boolean).join(' · '), note: (key === 'issue' ? w.note : t.declineReason) ?? '' });
+        card: `${cardLabel(w.cardNo)} · ${w.company.name}`, amount: (h / 100).toFixed(2), by: [t.restaurant?.name, t.actor].filter(Boolean).join(' · '), note: (key === 'issue' ? w.note : t.declineReason) ?? '' });
     }
   }
   for (const k of ['issued', 'topups', 'spent', 'voided', 'balance'] as const) totals[k] /= 100;

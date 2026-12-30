@@ -7,6 +7,8 @@ import { parseRange } from '@/lib/dates';
 import { D, fmt } from '@/lib/money';
 import { statementLines, sumLines } from '@/lib/statements';
 import { orgIssuer } from '@/lib/brand';
+import { publicError } from '@/lib/errors';
+import { cardLabel } from '@/lib/card-no';
 export const dynamic = 'force-dynamic';
 
 type CompanySummary = {
@@ -100,12 +102,12 @@ export async function GET(req: Request) {
     const lines = await statementLines(kind, id, start, end);
     const total = fmt(sumLines(lines));
     if (u.get('format') === 'csv') {
-      const head = ['date', 'type', 'guest', 'id', 'partner', 'amount_sar'];
-      const body = lines.map((l) => [l.at.toISOString(), l.kind, l.guest, l.room, l.restaurant, l.amount]);
+      const head = ['date', 'type', 'card_no', 'guest', 'id', 'partner', 'amount_sar'];
+      const body = lines.map((l) => [l.at.toISOString(), l.kind, cardLabel(l.cardNo), l.guest, l.room, l.restaurant, l.amount]);
       return new NextResponse('\uFEFF' + [head, ...body, ['', '', '', '', 'TOTAL', total]].map((r) => r.map(csvCell).join(',')).join('\n'), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="statement-${entity.name.replace(/[^\w-]+/g, '_')}-${from}_${to}.csv"` } });
     }
     return NextResponse.json({ kind, entity, from, to, issuer, lines: lines.map((l) => ({ ...l, at: l.at.toISOString() })), total, purchases: lines.filter((l) => l.kind === 'Purchase').length, extras });
   } catch (e: any) {
-    return NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
+    return NextResponse.json({ error: publicError(e) }, { status: 400 });
   }
 }

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { audit, guard } from '@/lib/auth';
 import { cleanEmail, isEmail, normalizePhone } from '@/lib/contact';
+import { publicError } from '@/lib/errors';
 
 /** Save (or clear) a guest's WhatsApp number and/or email. */
 export async function POST(req: Request) {
@@ -21,6 +22,6 @@ export async function POST(req: Request) {
     await audit(g.s, 'pass.contact_update', `${w.guestName} (${w.roomOrRef})`);
     return NextResponse.json({ phone: w.phone, email: w.email });
   } catch (e: any) {
-    return NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
+    return NextResponse.json({ error: publicError(e) }, { status: 400 });
   }
 }

@@ -38,10 +38,11 @@ export async function verifyCashierSession(cookie?: string) {
   return p && typeof p.rid === 'string' ? readSession(p.rid, p) : null;
 }
 
-export const signStaffSession = (uid: string, role: string, remember = false) => sign({ uid, role }, remember ? '30d' : '12h');
+/** `pv` is a fingerprint of the password at sign-in, so changing the password ends older sessions. */
+export const signStaffSession = (uid: string, role: string, remember = false, pv = '') => sign({ uid, role, pv }, remember ? '30d' : '12h');
 export async function verifyStaffSession(cookie?: string) {
   const p = await verify(cookie);
-  return p && typeof p.uid === 'string' ? { uid: p.uid, role: String(p.role) } : null;
+  return p && typeof p.uid === 'string' ? { uid: p.uid, role: String(p.role), pv: typeof p.pv === 'string' ? p.pv : '' } : null;
 }
 
 /** Cashier terminal (ESP32). A different claim name than the browser session, so one can't be used as the other. */

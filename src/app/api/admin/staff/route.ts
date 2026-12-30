@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
 import { audit, guard, invalidateStaffCache } from '@/lib/auth';
+import { publicError } from '@/lib/errors';
 export const dynamic = 'force-dynamic';
 const ROLES = ['ADMIN', 'ACCOUNTANT', 'STAFF'] as const;
 type R = (typeof ROLES)[number];
 const OWNER_ONLY = 'Only the owner can create, change or remove administrator accounts.';
-const fail = (e: any) => NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
+const fail = (e: any) => NextResponse.json({ error: publicError(e) }, { status: 400 });
 
 export async function GET() {
   const g = await guard(['ADMIN']); if (g.res) return g.res;

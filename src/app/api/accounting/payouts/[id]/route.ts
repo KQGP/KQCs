@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db';
 import { audit, guard, invalidateCashierCache } from '@/lib/auth';
 import { fmt } from '@/lib/money';
 import { orgIssuer } from '@/lib/brand';
+import { publicError } from '@/lib/errors';
 export const dynamic = 'force-dynamic';
 
 export async function GET(_: Request, props: { params: Promise<{ id: string }> }) {
@@ -42,6 +43,6 @@ export async function DELETE(req: Request, props: { params: Promise<{ id: string
     await audit(g.s, 'settlement.void', `PAY-${String(s.number).padStart(5, '0')}`, { amount: fmt(s.amount), reason });
     return NextResponse.json({ ok: true });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : 'Failed' }, { status: 400 });
+    return NextResponse.json({ error: publicError(e) }, { status: 400 });
   }
 }

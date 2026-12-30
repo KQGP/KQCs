@@ -4,10 +4,11 @@ import { prisma } from '@/lib/db';
 import { audit, guard } from '@/lib/auth';
 import { cleanEmail, isEmail, normalizePhone } from '@/lib/contact';
 import { buildPassEmail, emailConfigured, sendMail } from '@/lib/mailer';
-import { googleConfigured } from '@/lib/google';
 import { fmt } from '@/lib/money';
 import { appUrl, orgName } from '@/lib/brand';
 import { scanCode } from '@/lib/scancode';
+import { publicError } from '@/lib/errors';
+import { cardLabel } from '@/lib/card-no';
 export const runtime = 'nodejs';
 
 /**
@@ -20,11 +21,15 @@ export async function POST(req: Request) {
     const b = await req.json();
     const w = await prisma.guestWallet.findUnique({ where: { id: String(b.id) }, include: { company: true } });
     if (!w) throw new Error('Coupon not found');
-    const label = `${w.guestName} (${w.roomOrRef})`;
+    const label = `${w.guestName} · ${cardLabel(w.cardNo)} (${w.roomOrRef})`;
 
     if (b.channel === 'whatsapp') {
       const phone = normalizePhone(b.to);
       await audit(g.s, 'pass.send_whatsapp', label, { to: phone ?? 'chosen in WhatsApp' });
+      return NextResponse.json({ ok: true });
+    }
+    if (b.channel === 'email_app') { // opened in the staff member's own mail app; only recorded here
+      await audit(g.s, 'pass.send_email_app', label, { to: cleanEmail(b.to) });
       return NextResponse.json({ ok: true });
     }
     if (b.channel !== 'email') throw new Error('Unknown channel');
@@ -35,8 +40,8 @@ export async function POST(req: Request) {
     const base = appUrl();
     const qr = await QRCode.toBuffer(scanCode(w.id, w.qrVersion), { width: 600, margin: 2, errorCorrectionLevel: 'M', type: 'png' });
     const msg = buildPassEmail({
-      to, org: orgName(), guest: w.guestName, company: w.company.name, balance: fmt(w.currentBalance), expiresAt: w.expiresAt,
-      cardUrl: `${base}/pass/${w.passToken}`, walletUrl: googleConfigured() ? `${base}/api/passes/${w.passToken}/google` : undefined, qr
+      to, org: orgName(), cardNo: cardLabel(w.cardNo), guest: w.guestName, company: w.company.name, balance: fmt(w.currentBalance), expiresAt: w.expiresAt,
+      cardUrl: `${base}/pass/${w.passToken}`, qr
     });
     try { await sendMail(msg); } catch (e: any) {
       console.error('email failed', e);
@@ -45,6 +50,6 @@ export async function POST(req: Request) {
     await audit(g.s, 'pass.send_email', label, { to });
     return NextResponse.json({ ok: true });
   } catch (e: any) {
-    return NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
+    return NextResponse.json({ error: publicError(e) }, { status: 400 });
   }
 }

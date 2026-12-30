@@ -3,11 +3,11 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/db';
 import { verifyPassToken } from '@/lib/tokens';
-import { googleConfigured } from '@/lib/google';
 import { fmt } from '@/lib/money';
 import PassCard from './PassCard';
 import { scanCode } from '@/lib/scancode';
 import { appUrl, orgName } from '@/lib/brand';
+import { cardLabel } from '@/lib/card-no';
 export const dynamic = 'force-dynamic';
 
 // Shared per-request lookup so generateMetadata and PassPage hit the database only once.
@@ -16,6 +16,7 @@ const loadPass = cache(async (token: string) =>
     where: { passToken: token },
     select: {
       id: true,
+      cardNo: true,
       qrVersion: true,
       passToken: true,
       guestName: true,
@@ -69,12 +70,12 @@ export default async function PassPage(props: { params: Promise<{ pass_token: st
   return (
     <PassCard
       token={w.passToken}
+      cardNo={cardLabel(w.cardNo)}
       qrValue={qrValue}
       org={orgName()}
       guest={w.guestName}
       company={w.company.name}
       room={w.roomOrRef}
-      walletEnabled={googleConfigured()}
       initial={{
         balance: fmt(w.currentBalance),
         status: w.status === 'ACTIVE' && w.expiresAt.getTime() <= Date.now() ? 'EXPIRED' : w.status,

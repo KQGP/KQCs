@@ -4,6 +4,7 @@ import { orgName } from '@/lib/brand';
 import { cleanEmail, isEmail } from '@/lib/contact';
 import { guestReport } from '@/lib/guest-report';
 import { emailConfigured, sendMail } from '@/lib/mailer';
+import { publicError } from '@/lib/errors';
 export const runtime = 'nodejs';
 
 const esc = (v: string) => v.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -25,6 +26,6 @@ export async function POST(req: Request) {
     await audit(g.s, 'guest.send_email', `${r.name} (${String(b.id)})`, { to });
     return NextResponse.json({ ok: true });
   } catch (e: any) {
-    return NextResponse.json({ error: e.message ?? 'Failed' }, { status: 400 });
+    return NextResponse.json({ error: publicError(e) }, { status: 400 });
   }
 }

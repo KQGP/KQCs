@@ -5,12 +5,13 @@ import { audit, guard } from '@/lib/auth';
 import { csvResponse } from '@/lib/csv';
 import { parseRange, riyadhDate } from '@/lib/dates';
 import { D, fmt } from '@/lib/money';
+import { publicError } from '@/lib/errors';
 export const dynamic = 'force-dynamic';
 
 type Dec = Prisma.Decimal;
 type Acc = { code: string; name_en: string; name_ar: string; type: string; control: boolean };
 const DEBIT_SIDE = ['ASSET', 'EXPENSE'];
-const fail = (e: unknown) => NextResponse.json({ error: e instanceof Error ? e.message : 'Failed' }, { status: 400 });
+const fail = (e: unknown) => NextResponse.json({ error: publicError(e) }, { status: 400 });
 const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s);
 const day = (s: string) => Prisma.sql`${s}::date`;
 
